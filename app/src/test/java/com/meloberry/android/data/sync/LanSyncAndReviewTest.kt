@@ -1,0 +1,217 @@
+package com.meloberry.android.data.sync
+
+import com.meloberry.android.data.db.PendingExamMutationEntity
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import java.math.BigInteger
+import java.security.MessageDigest
+import java.security.Principal
+import java.security.PublicKey
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
+import java.util.Date
+
+class LanSyncAndReviewTest {
+
+    @Test
+    fun pairingUriParser_parsesValidDesktopQrAndRejectsMalformedUris() {
+        val fp = "a".repeat(64)
+        val parsed = PairingUriParser.parse(
+            "meloberry://pair?v=1&host=192.168.1.42&port=47821&pin=654321&fp=$fp&name=Study%20PC"
+        )
+        assertNotNull(parsed)
+        assertEquals("192.168.1.42", parsed!!.host)
+        assertEquals(47821, parsed.port)
+        assertEquals("654321", parsed.pin)
+        assertEquals(fp, parsed.certFingerprintSha256)
+        assertEquals("Study PC", parsed.serverName)
+
+        // Invalid scheme, short pin, bad port, or non-64-hex fingerprint must return null
+        assertNull(PairingUriParser.parse("https://pair?v=1&host=1.2.3.4&port=47821&pin=123456&fp=$fp"))
+        assertNull(PairingUriParser.parse("meloberry://pair?v=1&host=1.2.3.4&port=47821&pin=1234&fp=$fp"))
+        assertNull(PairingUriParser.parse("meloberry://pair?v=1&host=1.2.3.4&port=99999&pin=123456&fp=$fp"))
+        assertNull(PairingUriParser.parse("meloberry://pair?v=1&host=1.2.3.4&port=47821&pin=123456&fp=short"))
+    }
+
+    @Test
+    fun pinnedTlsCertificateVerifier_acceptsMatchingSha256AndRejectsMitmOrEmptyChain() {
+        val derBytes = "fake-der-certificate-bytes-for-meloberry-test".toByteArray(Charsets.UTF_8)
+        val expectedFp = MessageDigest.getInstance("SHA-256").digest(derBytes).joinToString("") { "%02x".format(it) }
+        val cert = FakeX509Certificate(derBytes)
+
+        // Exact match (case-insensitive) succeeds
+        PinnedTlsCertificateVerifier.verify(arrayOf(cert), expectedFp.uppercase())
+
+        // Wrong fingerprint throws CertificateException
+        try {
+            PinnedTlsCertificateVerifier.verify(arrayOf(cert), "0".repeat(64))
+            fail("Expected CertificateException for mismatched fingerprint")
+        } catch (_: CertificateException) {
+            // expected
+        }
+
+        // Empty chain throws CertificateException
+        try {
+            PinnedTlsCertificateVerifier.verify(emptyArray(), expectedFp)
+            fail("Expected CertificateException for empty chain")
+        } catch (_: CertificateException) {
+            // expected
+        }
+    }
+
+    @Test
+    fun lanSyncDtos_deserializeExactDesktopWirePayloads() {
+        val pingJson = """{"serverName":"StudyPC","appVersion":"0.5.0","dueCount":12,"pendingSyncEpoch":1766988000}"""
+        val ping = LanSyncJson.decodePing(pingJson)
+        assertEquals("StudyPC", ping.serverName)
+        assertEquals(12, ping.dueCount)
+
+        val catalogJson = """
+            {
+              "sessions": [
+                {
+                  "sessionId": "Session_001",
+                  "name": "Cardiology",
+                  "description": "Heart",
+                  "subject": "Medicine",
+                  "topic": "Cardio",
+                  "articleCount": 2,
+                  "questionCount": 10,
+                  "updatedAtUtc": "2026-12-28T10:00:00Z",
+                  "contentHashSha256": "${"b".repeat(64)}"
+                }
+              ],
+              "generatedAtUtc": "2026-12-28T10:01:00Z"
+            }
+        """.trimIndent()
+        val catalog = LanSyncJson.decodeCatalog(catalogJson)
+        assertEquals(1, catalog.sessions.size)
+        assertEquals("Session_001", catalog.sessions[0].sessionId)
+        assertEquals(10, catalog.sessions[0].questionCount)
+
+        val telemetryRespJson = """
+            {
+              "results": [
+                {
+                  "workspaceId": "Session_001",
+                  "completedAtUtc": "2026-12-28T10:00:00Z",
+                  "alreadyIngested": false,
+                  "cardsUpdated": 5,
+                  "slidesSkipped": 1,
+                  "reconciledRefKeys": 0,
+                  "scheduleModified": true
+                }
+              ],
+              "totalIngested": 1,
+              "totalAlreadyIngested": 0,
+              "dueCount": 7,
+              "totalTrackedCards": 42
+            }
+        """.trimIndent()
+        val telemetryResp = LanSyncJson.decodeTelemetryBatch(telemetryRespJson)
+        assertEquals(1, telemetryResp.totalIngested)
+        assertEquals(7, telemetryResp.dueCount)
+
+        val dashboardJson = """
+            {
+              "workspaceFilter": null,
+              "windowDays": 30,
+              "leechThreshold": 4,
+              "kpis": {
+                "totalTrackedCards": 42,
+                "dueTodayCount": 7,
+                "overdueCount": 2,
+                "currentStreakDays": 5,
+                "bestStreakDays": 11,
+                "recentFirstTryAccuracyPercent": 81.5,
+                "recentFinalAccuracyPercent": 92.0,
+                "activeLeechCount": 1,
+                "totalReviewsInWindow": 120,
+                "sessionsInWindow": 14
+              },
+              "forecast14Days": [{"dateIso": "2026-12-29", "dueCount": 7}],
+              "accuracyTrend": [{"dateIso": "2026-12-28", "reviewCount": 20, "passedCount": 17, "accuracyPercent": 85.0}],
+              "topicMastery": [{"workspaceId": "Session_001", "componentId": "Comp_1", "topicTitle": "Hemodynamics", "cardCount": 10, "masteredCount": 8, "dueCount": 2, "leechCount": 0, "masteryPercent": 80.0, "avgMultiplier": 2.4}],
+              "weakCards": [{"workspaceId": "Session_001", "questionId": "Q_1", "refKey": "q_1", "componentId": "Comp_1", "topicTitle": "Hemodynamics", "questionKind": "mcq", "lapses": 4, "reps": 6, "intervalDays": 1.0, "multiplier": 1.3, "isLeech": true, "nextDueAtUtc": "2026-12-28T00:00:00Z", "avgTimeSpentMs": 22000, "reviewCount": 6, "topDistractors": ["Right atrium"], "topMissedSubItems": []}],
+              "examTargets": [{"workspaceId": "Session_001", "examName": "USMLE Step 1", "targetDateUtc": "2027-06-15T00:00:00Z", "dailyCap": 50, "updatedAtUtc": "2026-12-28T00:00:00Z"}],
+              "recentSessions": [{"workspaceId": "Session_001", "title": "Cardiology", "completedAtUtc": "2026-12-28T09:00:00Z", "sessionMode": "standard", "gradedAccuracyPercent": 85.0, "totalDurationMs": 95000, "gradedTotal": 10, "gradedCorrectFirstTry": 8, "gradedCorrectFinal": 9, "flashcardTotal": 2, "weakItemCount": 1}],
+              "trackedWorkspaceIds": ["Session_001"]
+            }
+        """.trimIndent()
+        val dash = LanSyncJson.decodeDashboard(dashboardJson)
+        assertEquals(7, dash.kpis.dueTodayCount)
+        assertEquals(5, dash.kpis.currentStreakDays)
+        assertEquals("USMLE Step 1", dash.examTargets[0].examName)
+        assertEquals("Right atrium", dash.weakCards[0].topDistractors[0])
+    }
+
+    @Test
+    fun catalogSyncDiffCalculator_selectsOnlyPinnedSessionsWithChangedContentHash() {
+        val remote = listOf(
+            LanCatalogSessionDto("S1", "Cardio", null, "Med", "Cardio", 1, 5, null, "hash_new_1"),
+            LanCatalogSessionDto("S2", "Renal", null, "Med", "Renal", 1, 4, null, "hash_same_2"),
+            LanCatalogSessionDto("S3", "Unpinned", null, "Med", "Neuro", 1, 3, null, "hash_3")
+        )
+        val localPinnedHashes = mapOf(
+            "S1" to "hash_old_1",
+            "S2" to "hash_same_2"
+        )
+
+        val toRefresh = CatalogSyncDiffCalculator.computeSessionsToRefresh(remote, localPinnedHashes)
+        assertEquals(listOf("S1"), toRefresh.map { it.sessionId })
+    }
+
+    @Test
+    fun examTargetOfflineMerger_overlaysQueuedUpsertsAndDeletesOptimistically() {
+        val cached = listOf(
+            ExamTargetDto("S1", "Midterm", "2027-03-01T00:00:00Z", 30, "2026-12-28T00:00:00Z"),
+            ExamTargetDto("S2", "Old Quiz", "2027-02-01T00:00:00Z", 20, "2026-12-28T00:00:00Z")
+        )
+        val mutations = listOf(
+            PendingExamMutationEntity("S2", "DELETE", null, null, null, 1_766_883_600_000L),
+            PendingExamMutationEntity("S1", "UPSERT", "Midterm Updated", "2027-03-15T00:00:00Z", 45, 1_766_883_660_000L),
+            PendingExamMutationEntity("S3", "UPSERT", "Boards", "2027-07-01T00:00:00Z", 60, 1_766_883_720_000L)
+        )
+
+        val merged = ExamTargetOfflineMerger.applyPendingMutations(cached, mutations)
+        assertEquals(2, merged.size)
+        val s1 = merged.first { it.workspaceId == "S1" }
+        assertEquals("Midterm Updated", s1.examName)
+        assertEquals(45, s1.dailyCap)
+        assertTrue(merged.any { it.workspaceId == "S3" && it.examName == "Boards" })
+        assertTrue(merged.none { it.workspaceId == "S2" })
+    }
+
+    private class FakeX509Certificate(private val encodedBytes: ByteArray) : X509Certificate() {
+        override fun getEncoded(): ByteArray = encodedBytes.copyOf()
+        override fun verify(key: PublicKey?) {}
+        override fun verify(key: PublicKey?, sigProvider: String?) {}
+        override fun toString(): String = "FakeX509Certificate"
+        override fun getPublicKey(): PublicKey = throw UnsupportedOperationException()
+        override fun hasUnsupportedCriticalExtension(): Boolean = false
+        override fun getCriticalExtensionOIDs(): MutableSet<String> = mutableSetOf()
+        override fun getNonCriticalExtensionOIDs(): MutableSet<String> = mutableSetOf()
+        override fun getExtensionValue(oid: String?): ByteArray? = null
+        override fun checkValidity() {}
+        override fun checkValidity(date: Date?) {}
+        override fun getVersion(): Int = 3
+        override fun getSerialNumber(): BigInteger = BigInteger.ONE
+        override fun getIssuerDN(): Principal = throw UnsupportedOperationException()
+        override fun getSubjectDN(): Principal = throw UnsupportedOperationException()
+        override fun getNotBefore(): Date = Date(0)
+        override fun getNotAfter(): Date = Date(Long.MAX_VALUE)
+        override fun getTBSCertificate(): ByteArray = encodedBytes
+        override fun getSignature(): ByteArray = ByteArray(0)
+        override fun getSigAlgName(): String = "SHA256withECDSA"
+        override fun getSigAlgOID(): String = "1.2.840.10045.4.3.2"
+        override fun getSigAlgParams(): ByteArray? = null
+        override fun getIssuerUniqueID(): BooleanArray? = null
+        override fun getSubjectUniqueID(): BooleanArray? = null
+        override fun getKeyUsage(): BooleanArray? = null
+        override fun getBasicConstraints(): Int = -1
+    }
+}

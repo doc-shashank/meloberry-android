@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Stylized berry silhouette matching Meloberry brand -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,32c-13,0 -22,9.5 -22,22.5 0,14.5 11,25.5 22,25.5s22,-11 22,-25.5c0,-13 -9,-22.5 -22,-22.5z" />
+    <path
+        android:fillColor="#FCE8EF"
+        android:pathData="M45,45a4,4 0 1,0 0.01,0zM61,48a3.5,3.5 0 1,0 0.01,0zM52,61a4,4 0 1,0 0.01,0z" />
+    <path
+        android:fillColor="#198754"
+        android:pathData="M54,33c-3,-8 -11,-11 -16,-9 3,6 9,10 16,9zM54,33c3,-8 11,-11 16,-9 -3,6 -9,10 -16,9z" />
+</vector>
