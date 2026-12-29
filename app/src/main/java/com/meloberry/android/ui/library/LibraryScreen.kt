@@ -58,45 +58,81 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
-import com.meloberry.android.data.db.PackageSource
-import com.meloberry.android.data.db.SessionEntity
+import com.meloberry.android.domain.model.LibraryFilter
+import com.meloberry.android.domain.model.LibraryPackageCard
+import com.meloberry.android.domain.model.PackageOrigin
 import com.meloberry.android.ui.theme.LocalMeloberryColors
 import java.io.File
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibraryScreen(
-    viewModel: LibraryViewModel,
-    onOpenSession: (SessionEntity) -> Unit
+fun LibraryRoute(
+    pendingPackageUriString: String?,
+    onPendingPackageConsumed: () -> Unit,
+    onOpenSession: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: LibraryViewModel = hiltViewModel()
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val tokens = LocalMeloberryColors.current
-    val snackbarHostState = remember { SnackbarHostState() }
-    var pendingDeleteId by remember { mutableStateOf<String?>(null) }
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(pendingPackageUriString) {
+        if (!pendingPackageUriString.isNullOrBlank()) {
+            viewModel.importPackageUriString(pendingPackageUriString)
+            onPendingPackageConsumed()
+        }
+    }
 
     val openPackageLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
-            viewModel.importPackageUri(uri)
-        }
+        uri?.toString()?.let(viewModel::importPackageUriString)
     }
 
-    LaunchedEffect(state.statusMessage, state.errorMessage) {
-        val msg = state.errorMessage ?: state.statusMessage
-        if (msg != null) {
-            snackbarHostState.showSnackbar(msg)
-            viewModel.clearMessages()
+    LibraryScreen(
+        uiState = uiState,
+        onSearchQueryChange = viewModel::setSearchQuery,
+        onFilterSelect = viewModel::setFilter,
+        onRequestImport = { openPackageLauncher.launch(arrayOf("*/*")) },
+        onOpenSession = onOpenSession,
+        onDeletePackage = viewModel::deletePackage,
+        onMessageShown = viewModel::onMessageShown,
+        modifier = modifier
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LibraryScreen(
+    uiState: LibraryUiState,
+    onSearchQueryChange: (String) -> Unit,
+    onFilterSelect: (LibraryFilter) -> Unit,
+    onRequestImport: () -> Unit,
+    onOpenSession: (String) -> Unit,
+    onDeletePackage: (String) -> Unit,
+    onMessageShown: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalMeloberryColors.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    var pendingDeleteId by remember { mutableStateOf<String?>(null) }
+
+    val currentMessage = uiState.userMessages.firstOrNull()
+    LaunchedEffect(currentMessage?.id) {
+        if (currentMessage != null) {
+            snackbarHostState.showSnackbar(currentMessage.text)
+            onMessageShown(currentMessage.id)
         }
     }
 
     Scaffold(
+        modifier = modifier,
         containerColor = tokens.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
@@ -123,11 +159,11 @@ fun LibraryScreen(
         },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { openPackageLauncher.launch(arrayOf("*/*")) },
+                onClick = onRequestImport,
                 containerColor = tokens.accent,
                 contentColor = MaterialTheme.colorScheme.onPrimary
             ) {
-                if (state.isImporting) {
+                if (uiState.isImporting) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(22.dp),
                         strokeWidth = 2.dp,
@@ -146,8 +182,8 @@ fun LibraryScreen(
                 .padding(horizontal = 16.dp)
         ) {
             OutlinedTextField(
-                value = state.searchQuery,
-                onValueChange = viewModel::setSearchQuery,
+                value = uiState.searchQuery,
+                onValueChange = onSearchQueryChange,
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text("Search sessions, subjects, topics...") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
@@ -160,8 +196,8 @@ fun LibraryScreen(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(LibraryFilter.entries) { filter ->
                     FilterChip(
-                        selected = state.activeFilter == filter,
-                        onClick = { viewModel.setFilter(filter) },
+                        selected = uiState.activeFilter == filter,
+                        onClick = { onFilterSelect(filter) },
                         label = { Text(filter.label) }
                     )
                 }
@@ -169,9 +205,9 @@ fun LibraryScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            if (state.items.isEmpty()) {
+            if (uiState.items.isEmpty()) {
                 EmptyLibraryPlaceholder(
-                    hasQuery = state.searchQuery.isNotBlank() || state.activeFilter != LibraryFilter.All
+                    hasQuery = uiState.searchQuery.isNotBlank() || uiState.activeFilter != LibraryFilter.ALL
                 )
             } else {
                 LazyVerticalGrid(
@@ -180,11 +216,11 @@ fun LibraryScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(bottom = 88.dp)
                 ) {
-                    items(state.items, key = { it.pkg.packageId }) { card ->
+                    items(uiState.items, key = { it.pkg.packageId }) { card ->
                         PackageCardItem(
                             card = card,
                             onClick = {
-                                card.sessions.firstOrNull()?.let(onOpenSession)
+                                card.sessions.firstOrNull()?.let { onOpenSession(it.sessionKey) }
                             },
                             onDeleteClick = { pendingDeleteId = card.pkg.packageId }
                         )
@@ -201,7 +237,7 @@ fun LibraryScreen(
             text = { Text("This deletes the offline package and local study progress from this device.") },
             confirmButton = {
                 TextButton(onClick = {
-                    viewModel.deletePackage(idToDelete)
+                    onDeletePackage(idToDelete)
                     pendingDeleteId = null
                 }) {
                     Text("Remove", color = tokens.bad)
@@ -224,11 +260,11 @@ private fun PackageCardItem(
 ) {
     val tokens = LocalMeloberryColors.current
     val pkg = card.pkg
-    val sourceLabel = when (pkg.source) {
-        PackageSource.LAN_PINNED -> "Pinned"
-        PackageSource.REVIEW_DECK -> "Review Deck"
-        PackageSource.CRAM_DECK -> "Cram Deck"
-        else -> "Local"
+    val sourceLabel = when (pkg.origin) {
+        PackageOrigin.LAN_PINNED -> "Pinned"
+        PackageOrigin.REVIEW_DECK -> "Review Deck"
+        PackageOrigin.CRAM_DECK -> "Cram Deck"
+        PackageOrigin.LOCAL_IMPORT -> "Local"
     }
 
     Card(
@@ -241,9 +277,10 @@ private fun PackageCardItem(
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.Top) {
-                if (pkg.coverImagePath != null && File(pkg.coverImagePath).exists()) {
+                val verifiedCover = pkg.verifiedCoverImagePath
+                if (verifiedCover != null) {
                     AsyncImage(
-                        model = File(pkg.coverImagePath),
+                        model = File(verifiedCover),
                         contentDescription = pkg.title,
                         modifier = Modifier
                             .size(56.dp)
@@ -346,7 +383,7 @@ private fun PackageCardItem(
             Spacer(modifier = Modifier.height(10.dp))
 
             LinearProgressIndicator(
-                progress = { card.progressPercent },
+                progress = { card.progressFraction },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(6.dp)
@@ -359,7 +396,7 @@ private fun PackageCardItem(
 }
 
 @Composable
-private fun StatusPill(label: String, bg: androidx.compose.ui.graphics.Color, fg: androidx.compose.ui.graphics.Color) {
+private fun StatusPill(label: String, bg: Color, fg: Color) {
     Surface(color = bg, shape = RoundedCornerShape(999.dp)) {
         Text(
             text = label,

@@ -25,10 +25,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.meloberry.android.data.pkg.QuestionPackageDto
-import com.meloberry.android.data.pkg.SpecPayloadParser
-import com.meloberry.android.ui.player.PlayableSlide
-import com.meloberry.android.ui.player.SlideTelemetryRecord
+import com.meloberry.android.data.model.QuestionPackageDto
+import com.meloberry.android.data.model.SpecPayloadParser
+import com.meloberry.android.domain.logic.ClassifyEvaluator
+import com.meloberry.android.domain.logic.Tier2Evaluation
+import com.meloberry.android.domain.model.PlayableSlide
+import com.meloberry.android.domain.model.SlideTelemetryRecord
 import com.meloberry.android.ui.specs.tier1.FeedbackAndExplanationCard
 import com.meloberry.android.ui.specs.tier1.QuestionKindBadge
 import com.meloberry.android.ui.specs.tier1.baseTelemetryRecord

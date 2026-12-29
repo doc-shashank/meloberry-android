@@ -1,12 +1,19 @@
 package com.meloberry.android.ui.player
 
-import com.meloberry.android.data.pkg.ArticleBlockPackageDto
-import com.meloberry.android.data.pkg.ComponentPackageDto
-import com.meloberry.android.data.pkg.OptionPackageDto
-import com.meloberry.android.data.pkg.QuestionPackageDto
-import com.meloberry.android.data.pkg.QuizPackageDto
-import com.meloberry.android.data.pkg.SessionPackageDto
-import com.meloberry.android.data.pkg.SidePackageDto
+import com.meloberry.android.data.model.ArticleBlockPackageDto
+import com.meloberry.android.data.model.ComponentPackageDto
+import com.meloberry.android.data.model.OptionPackageDto
+import com.meloberry.android.data.model.QuestionPackageDto
+import com.meloberry.android.data.model.QuizPackageDto
+import com.meloberry.android.data.model.SessionPackageDto
+import com.meloberry.android.data.model.SidePackageDto
+import com.meloberry.android.domain.logic.SlideFlattener
+import com.meloberry.android.domain.logic.StudyTimerTracker
+import com.meloberry.android.domain.logic.TelemetryReportBuilder
+import com.meloberry.android.domain.model.PlayableSlide
+import com.meloberry.android.domain.model.SlideTelemetryRecord
+import com.meloberry.android.domain.model.SubItemResultDto
+import com.meloberry.android.domain.model.TelemetrySessionInput
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject

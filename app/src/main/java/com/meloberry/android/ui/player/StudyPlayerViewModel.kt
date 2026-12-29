@@ -1,118 +1,84 @@
 package com.meloberry.android.ui.player
 
-import android.content.Context
-import android.content.Intent
-import androidx.core.content.FileProvider
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.meloberry.android.data.db.LibraryDao
-import com.meloberry.android.data.db.PackageSource
-import com.meloberry.android.data.db.PendingTelemetryEntity
-import com.meloberry.android.data.db.SessionEntity
-import com.meloberry.android.data.db.StudyProgressDao
-import com.meloberry.android.data.db.StudyProgressEntity
-import com.meloberry.android.data.db.TelemetryDao
-import com.meloberry.android.data.db.TelemetryStatus
-import com.meloberry.android.data.pkg.MbypkgImporter
-import com.meloberry.android.data.pkg.SessionPackageDto
+import androidx.navigation.toRoute
+import com.meloberry.android.domain.logic.StudyTimerTracker
+import com.meloberry.android.domain.model.LoadedStudySession
+import com.meloberry.android.domain.model.PlayableSlide
+import com.meloberry.android.domain.model.SlideTelemetryRecord
+import com.meloberry.android.domain.model.SlideTimerMetrics
+import com.meloberry.android.domain.model.TelemetrySessionInput
+import com.meloberry.android.domain.repository.StudySessionRepository
+import com.meloberry.android.domain.usecase.CompleteStudySessionUseCase
+import com.meloberry.android.ui.common.UserMessage
+import com.meloberry.android.ui.navigation.StudyPlayerDestination
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
 import java.time.Instant
-import java.util.UUID
 import javax.inject.Inject
-
-data class StudyPlayerUiState(
-    val isLoading: Boolean = true,
-    val error: String? = null,
-    val sessionTitle: String = "",
-    val assetsRootPath: String = "",
-    val slides: List<PlayableSlide> = emptyList(),
-    val initialSlideIndex: Int = 0,
-    val currentSlideIndex: Int = 0,
-    val revealedStageBySlide: Map<Int, Int> = emptyMap(),
-    val completedReport: SessionAnalysisReportDto? = null,
-    val savedTelemetryId: String? = null
-)
 
 @HiltViewModel
 class StudyPlayerViewModel @Inject constructor(
-    @ApplicationContext private val context: Context,
-    private val libraryDao: LibraryDao,
-    private val progressDao: StudyProgressDao,
-    private val telemetryDao: TelemetryDao
+    savedStateHandle: SavedStateHandle,
+    private val studySessionRepository: StudySessionRepository,
+    private val completeStudySessionUseCase: CompleteStudySessionUseCase
 ) : ViewModel() {
+
+    private val sessionKey: String =
+        savedStateHandle.get<String>("sessionKey")
+            ?: savedStateHandle.toRoute<StudyPlayerDestination>().sessionKey
 
     private val _uiState = MutableStateFlow(StudyPlayerUiState())
     val uiState: StateFlow<StudyPlayerUiState> = _uiState.asStateFlow()
 
     private val timerTracker = StudyTimerTracker()
-    private val reportBuilder = TelemetryReportBuilder()
     private val recordedOutcomes = mutableMapOf<Int, SlideTelemetryRecord>()
 
-    private var activeSessionEntity: SessionEntity? = null
-    private var activeSessionDto: SessionPackageDto? = null
-    private var sessionMode: String = "standard"
+    private var loadedSession: LoadedStudySession? = null
     private var startedAtUtc: String = Instant.now().toString()
 
-    fun loadSession(session: SessionEntity) {
-        if (activeSessionEntity?.sessionKey == session.sessionKey && _uiState.value.slides.isNotEmpty()) return
-        activeSessionEntity = session
-        recordedOutcomes.clear()
+    init {
+        loadSession()
+    }
+
+    private fun loadSession() {
         startedAtUtc = Instant.now().toString()
+        recordedOutcomes.clear()
 
         viewModelScope.launch {
-            _uiState.value = StudyPlayerUiState(isLoading = true, sessionTitle = session.title)
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val pkg = libraryDao.getPackageById(session.packageId)
-                    sessionMode = when (pkg?.source) {
-                        PackageSource.REVIEW_DECK -> "review"
-                        PackageSource.CRAM_DECK -> "cram"
-                        else -> "standard"
+            _uiState.value = StudyPlayerUiState(isLoading = true)
+            studySessionRepository.loadSession(sessionKey)
+                .onSuccess { loaded ->
+                    loadedSession = loaded
+                    val initialStages = mutableMapOf<Int, Int>()
+                    if (loaded.initialRevealedStage > 0) {
+                        initialStages[loaded.initialSlideIndex] = loaded.initialRevealedStage
                     }
-                    val file = File(session.workspaceJsonPath)
-                    val rawText = MbypkgImporter.stripUtf8Bom(file.readBytes()).toString(Charsets.UTF_8)
-                    val dto = MbypkgImporter.ReadJson.decodeFromString<SessionPackageDto>(rawText)
-                    val slides = SlideFlattener.flatten(dto)
-                    val progress = progressDao.getProgress(session.sessionKey)
-                    Triple(dto, slides, progress)
+                    _uiState.value = StudyPlayerUiState(
+                        isLoading = false,
+                        sessionTitle = loaded.title,
+                        resolvedAssetPaths = loaded.resolvedAssetPaths,
+                        slides = loaded.slides,
+                        initialSlideIndex = loaded.initialSlideIndex,
+                        currentSlideIndex = loaded.initialSlideIndex,
+                        revealedStageBySlide = initialStages
+                    )
+                    if (loaded.slides.isNotEmpty()) {
+                        timerTracker.onSlideEntered(loaded.initialSlideIndex)
+                    }
                 }
-            }
-
-            result.onSuccess { (dto, slides, progress) ->
-                activeSessionDto = dto
-                val startIdx = (progress?.lastSlideIndex ?: 0).coerceIn(0, (slides.size - 1).coerceAtLeast(0))
-                val initialStages = mutableMapOf<Int, Int>()
-                if (progress != null && progress.revealedStageIndex > 0) {
-                    initialStages[startIdx] = progress.revealedStageIndex
+                .onFailure { err ->
+                    _uiState.value = StudyPlayerUiState(
+                        isLoading = false,
+                        error = err.message ?: "Failed to load session content."
+                    )
                 }
-                _uiState.value = StudyPlayerUiState(
-                    isLoading = false,
-                    sessionTitle = dto.name?.ifBlank { session.title } ?: session.title,
-                    assetsRootPath = session.assetsRootPath,
-                    slides = slides,
-                    initialSlideIndex = startIdx,
-                    currentSlideIndex = startIdx,
-                    revealedStageBySlide = initialStages
-                )
-                if (slides.isNotEmpty()) {
-                    timerTracker.onSlideEntered(startIdx)
-                }
-            }.onFailure { err ->
-                _uiState.value = StudyPlayerUiState(
-                    isLoading = false,
-                    error = err.message ?: "Failed to load session content.",
-                    sessionTitle = session.title
-                )
-            }
         }
     }
 
@@ -163,8 +129,7 @@ class StudyPlayerViewModel @Inject constructor(
     }
 
     fun completeSession() {
-        val session = activeSessionEntity ?: return
-        val dto = activeSessionDto ?: return
+        val loaded = loadedSession ?: return
         val slides = _uiState.value.slides
         timerTracker.stop()
         val metricsMap = timerTracker.getAllMetrics()
@@ -221,39 +186,26 @@ class StudyPlayerViewModel @Inject constructor(
             }
         }
 
-        val report = reportBuilder.build(
-            TelemetrySessionInput(
-                workspaceId = session.sessionId,
-                title = dto.name?.ifBlank { session.title } ?: session.title,
-                sessionMode = sessionMode,
-                sourceOrigin = "android-lan",
-                subject = dto.subject,
-                topic = dto.topic,
-                startedAtUtc = startedAtUtc,
-                completedAtUtc = completedAt,
-                slides = records
-            )
+        val input = TelemetrySessionInput(
+            workspaceId = loaded.workspaceId,
+            title = loaded.title,
+            sessionMode = loaded.sessionMode,
+            sourceOrigin = "android-lan",
+            subject = loaded.subject,
+            topic = loaded.topic,
+            startedAtUtc = startedAtUtc,
+            completedAtUtc = completedAt,
+            slides = records
         )
 
-        val reportJson = TelemetryReportBuilder.toJson(report)
-        val reportId = "rep_${UUID.randomUUID().toString().replace("-", "").take(16)}"
-
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                telemetryDao.insertReport(
-                    PendingTelemetryEntity(
-                        reportId = reportId,
-                        workspaceId = report.workspaceId,
-                        completedAtUtc = report.completedAtUtc,
-                        sessionMode = report.sessionMode,
-                        reportJson = reportJson,
-                        status = TelemetryStatus.PENDING,
-                        createdAtUtc = System.currentTimeMillis()
-                    )
+            val completed = completeStudySessionUseCase(loaded.packageId, input)
+            _uiState.update {
+                it.copy(
+                    completedReport = completed.report,
+                    savedTelemetryId = completed.reportId
                 )
-                libraryDao.setPackagePendingSync(session.packageId, pending = true)
             }
-            _uiState.update { it.copy(completedReport = report, savedTelemetryId = reportId) }
         }
     }
 
@@ -261,40 +213,43 @@ class StudyPlayerViewModel @Inject constructor(
         _uiState.update { it.copy(completedReport = null) }
     }
 
-    fun shareAnalysisJson() {
+    fun requestShareAnalysis() {
         val report = _uiState.value.completedReport ?: return
-        val json = TelemetryReportBuilder.toJson(report)
-        val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
-        val safeId = report.workspaceId.replace(Regex("[^A-Za-z0-9_-]"), "_")
-        val file = File(reportsDir, "${safeId}.analysis.json")
-        file.writeText(json, Charsets.UTF_8)
+        viewModelScope.launch {
+            studySessionRepository.exportAnalysisReportFile(report)
+                .onSuccess { filePath ->
+                    _uiState.update { it.copy(pendingShareFilePath = filePath) }
+                }
+                .onFailure { err ->
+                    _uiState.update { st ->
+                        st.copy(
+                            userMessages = st.userMessages + UserMessage.error(
+                                err.message ?: "Failed to export analysis report."
+                            )
+                        )
+                    }
+                }
+        }
+    }
 
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/json"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TITLE, file.name)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    fun onShareHandled() {
+        _uiState.update { it.copy(pendingShareFilePath = null) }
+    }
+
+    fun onMessageShown(messageId: Long) {
+        _uiState.update { st ->
+            st.copy(userMessages = st.userMessages.filterNot { it.id == messageId })
         }
-        val chooser = Intent.createChooser(intent, "Share Session Analysis").apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(chooser)
     }
 
     private fun saveBookmark(slideIndex: Int, stageIndex: Int) {
-        val session = activeSessionEntity ?: return
         val total = _uiState.value.slides.size
-        viewModelScope.launch(Dispatchers.IO) {
-            progressDao.upsertProgress(
-                StudyProgressEntity(
-                    sessionKey = session.sessionKey,
-                    lastSlideIndex = slideIndex,
-                    revealedStageIndex = stageIndex,
-                    totalSlides = total,
-                    updatedAtUtc = System.currentTimeMillis()
-                )
+        viewModelScope.launch {
+            studySessionRepository.saveProgress(
+                sessionKey = sessionKey,
+                slideIndex = slideIndex,
+                revealedStageIndex = stageIndex,
+                totalSlides = total
             )
         }
     }

@@ -1,100 +1,137 @@
 package com.meloberry.android.ui
 
-import android.net.Uri
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.hilt.navigation.compose.hiltViewModel
-import com.meloberry.android.data.db.SessionEntity
-import com.meloberry.android.ui.library.LibraryScreen
-import com.meloberry.android.ui.library.LibraryViewModel
-import com.meloberry.android.ui.player.StudyPlayerScreen
-import com.meloberry.android.ui.review.ReviewDashboardScreen
-import com.meloberry.android.ui.review.ReviewViewModel
-import com.meloberry.android.ui.sync.SyncScreen
-import com.meloberry.android.ui.sync.SyncViewModel
-import com.meloberry.android.ui.theme.MeloberryThemeMode
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.meloberry.android.domain.model.ThemeMode
+import com.meloberry.android.ui.library.LibraryRoute
+import com.meloberry.android.ui.navigation.LibraryDestination
+import com.meloberry.android.ui.navigation.ReviewDestination
+import com.meloberry.android.ui.navigation.StudyPlayerDestination
+import com.meloberry.android.ui.navigation.SyncDestination
+import com.meloberry.android.ui.player.StudyPlayerRoute
+import com.meloberry.android.ui.review.ReviewRoute
+import com.meloberry.android.ui.sync.SyncRoute
 
-enum class TopDestination(val label: String, val icon: ImageVector) {
-    Library("Library", Icons.AutoMirrored.Filled.LibraryBooks),
-    Review("Review", Icons.Default.Analytics),
-    Sync("Sync", Icons.Default.Sync)
+private enum class TopLevelTab(
+    val label: String,
+    val icon: ImageVector,
+    val destination: Any
+) {
+    Library("Library", Icons.AutoMirrored.Filled.LibraryBooks, LibraryDestination),
+    Review("Review", Icons.Default.Analytics, ReviewDestination),
+    Sync("Sync", Icons.Default.Sync, SyncDestination)
 }
 
 @Composable
 fun MeloberryApp(
-    themeMode: MeloberryThemeMode,
-    onSelectTheme: (MeloberryThemeMode) -> Unit,
-    incomingPackageUri: Uri?,
-    onIncomingPackageHandled: () -> Unit
+    themeMode: ThemeMode,
+    onSelectTheme: (ThemeMode) -> Unit,
+    pendingPackageUriString: String?,
+    onPendingPackageConsumed: () -> Unit,
+    onLaunchSync: () -> Unit
 ) {
-    var activeDestination by remember { mutableStateOf(TopDestination.Library) }
-    var selectedSession by remember { mutableStateOf<SessionEntity?>(null) }
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentDestination = backStackEntry?.destination
+    val isPlayerRoute = currentDestination?.hasRoute<StudyPlayerDestination>() == true
 
-    val libraryViewModel: LibraryViewModel = hiltViewModel()
-    val reviewViewModel: ReviewViewModel = hiltViewModel()
-    val syncViewModel: SyncViewModel = hiltViewModel()
-
-    // Automatically flush telemetry, sync exam targets, refresh dashboard & pinned sessions on app open.
     LaunchedEffect(Unit) {
-        syncViewModel.syncIfPairedOnLaunch()
+        onLaunchSync()
     }
 
-    LaunchedEffect(incomingPackageUri) {
-        if (incomingPackageUri != null) {
-            activeDestination = TopDestination.Library
-            selectedSession = null
-            libraryViewModel.importPackageUri(incomingPackageUri)
-            onIncomingPackageHandled()
+    LaunchedEffect(pendingPackageUriString) {
+        if (pendingPackageUriString != null && currentDestination?.hasRoute<LibraryDestination>() != true) {
+            navController.navigate(LibraryDestination) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = false
+                }
+                launchSingleTop = true
+            }
         }
     }
 
-    if (selectedSession != null) {
-        val session = selectedSession!!
-        StudyPlayerScreen(
-            session = session,
-            onBack = { selectedSession = null }
-        )
-        return
+    val adaptiveInfo = currentWindowAdaptiveInfo()
+    val layoutType = if (isPlayerRoute) {
+        NavigationSuiteType.None
+    } else {
+        NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(adaptiveInfo)
     }
 
     NavigationSuiteScaffold(
+        layoutType = layoutType,
         navigationSuiteItems = {
-            TopDestination.entries.forEach { dest ->
+            TopLevelTab.entries.forEach { tab ->
+                val selected = when (tab) {
+                    TopLevelTab.Library -> currentDestination?.hasRoute<LibraryDestination>() == true
+                    TopLevelTab.Review -> currentDestination?.hasRoute<ReviewDestination>() == true
+                    TopLevelTab.Sync -> currentDestination?.hasRoute<SyncDestination>() == true
+                }
                 item(
-                    selected = activeDestination == dest,
-                    onClick = { activeDestination = dest },
-                    icon = { Icon(dest.icon, contentDescription = dest.label) },
-                    label = { Text(dest.label) }
+                    selected = selected,
+                    onClick = {
+                        navController.navigate(tab.destination) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    icon = { Icon(tab.icon, contentDescription = tab.label) },
+                    label = { Text(tab.label) }
                 )
             }
         }
     ) {
-        when (activeDestination) {
-            TopDestination.Library -> LibraryScreen(
-                viewModel = libraryViewModel,
-                onOpenSession = { selectedSession = it }
-            )
-            TopDestination.Review -> ReviewDashboardScreen(
-                viewModel = reviewViewModel,
-                onLaunchSession = { selectedSession = it }
-            )
-            TopDestination.Sync -> SyncScreen(
-                viewModel = syncViewModel,
-                themeMode = themeMode,
-                onSelectTheme = onSelectTheme
-            )
+        NavHost(
+            navController = navController,
+            startDestination = LibraryDestination
+        ) {
+            composable<LibraryDestination> {
+                LibraryRoute(
+                    pendingPackageUriString = pendingPackageUriString,
+                    onPendingPackageConsumed = onPendingPackageConsumed,
+                    onOpenSession = { sessionKey ->
+                        navController.navigate(StudyPlayerDestination(sessionKey))
+                    }
+                )
+            }
+            composable<ReviewDestination> {
+                ReviewRoute(
+                    onLaunchSession = { sessionKey ->
+                        navController.navigate(StudyPlayerDestination(sessionKey))
+                    }
+                )
+            }
+            composable<SyncDestination> {
+                SyncRoute(
+                    themeMode = themeMode,
+                    onSelectTheme = onSelectTheme
+                )
+            }
+            composable<StudyPlayerDestination> {
+                StudyPlayerRoute(
+                    onBack = { navController.popBackStack() }
+                )
+            }
         }
     }
 }

@@ -37,10 +37,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.meloberry.android.data.pkg.QuestionPackageDto
-import com.meloberry.android.data.pkg.SidePackageDto
-import com.meloberry.android.ui.player.PlayableSlide
-import com.meloberry.android.ui.player.SlideTelemetryRecord
+import com.meloberry.android.data.model.QuestionPackageDto
+import com.meloberry.android.data.model.SidePackageDto
+import com.meloberry.android.domain.model.PlayableSlide
+import com.meloberry.android.domain.model.SlideTelemetryRecord
 import com.meloberry.android.ui.richtext.MeloberryMarkdownText
 import com.meloberry.android.ui.theme.LocalMeloberryColors
 
@@ -48,7 +48,7 @@ import com.meloberry.android.ui.theme.LocalMeloberryColors
 fun FlashcardQuestionView(
     slide: PlayableSlide.QuestionSlide,
     question: QuestionPackageDto,
-    assetsRootPath: String,
+    resolvedAssetPaths: Map<String, String>,
     onRecordOutcome: (SlideTelemetryRecord) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -109,7 +109,7 @@ fun FlashcardQuestionView(
             ) {
                 val side = if (showingBack) question.back else question.front
                 if (side != null) {
-                    FlashcardSideContent(side = side, assetsRootPath = assetsRootPath)
+                    FlashcardSideContent(side = side, resolvedAssetPaths = resolvedAssetPaths)
                 } else {
                     Text(
                         text = if (showingBack) "No back side content." else "No front side content.",
@@ -175,9 +175,9 @@ fun FlashcardQuestionView(
 }
 
 @Composable
-private fun FlashcardSideContent(side: SidePackageDto, assetsRootPath: String) {
-    val imgFile = remember(assetsRootPath, side.imagePath) {
-        resolveLocalAssetFile(assetsRootPath, side.imagePath)
+private fun FlashcardSideContent(side: SidePackageDto, resolvedAssetPaths: Map<String, String>) {
+    val imgFile = remember(resolvedAssetPaths, side.imagePath) {
+        lookupResolvedAssetFile(resolvedAssetPaths, side.imagePath)
     }
     val pos = side.position.trim().lowercase()
 

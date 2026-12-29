@@ -44,16 +44,19 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.meloberry.android.data.pkg.DiagramHotspotPayload
-import com.meloberry.android.data.pkg.QuestionPackageDto
-import com.meloberry.android.data.pkg.SpecPayloadParser
-import com.meloberry.android.ui.player.PlayableSlide
-import com.meloberry.android.ui.player.SlideTelemetryRecord
+import com.meloberry.android.data.model.DiagramHotspotPayload
+import com.meloberry.android.data.model.QuestionPackageDto
+import com.meloberry.android.data.model.SpecPayloadParser
+import com.meloberry.android.domain.logic.DiagramCoordinateMapper
+import com.meloberry.android.domain.logic.RelabelEvaluator
+import com.meloberry.android.domain.logic.Tier2Evaluation
+import com.meloberry.android.domain.model.PlayableSlide
+import com.meloberry.android.domain.model.SlideTelemetryRecord
 import com.meloberry.android.ui.richtext.MeloberryMarkdownText
 import com.meloberry.android.ui.specs.tier1.FeedbackAndExplanationCard
 import com.meloberry.android.ui.specs.tier1.QuestionKindBadge
 import com.meloberry.android.ui.specs.tier1.baseTelemetryRecord
-import com.meloberry.android.ui.specs.tier1.resolveLocalAssetFile
+import com.meloberry.android.ui.specs.tier1.lookupResolvedAssetFile
 import com.meloberry.android.ui.theme.LocalMeloberryColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -61,7 +64,7 @@ import com.meloberry.android.ui.theme.LocalMeloberryColors
 fun RelabelQuestionView(
     slide: PlayableSlide.QuestionSlide,
     question: QuestionPackageDto,
-    assetsRootPath: String,
+    resolvedAssetPaths: Map<String, String>,
     onRecordOutcome: (SlideTelemetryRecord) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -81,8 +84,8 @@ fun RelabelQuestionView(
             return@Card
         }
 
-        val file = remember(assetsRootPath, payload.imagePath) {
-            resolveLocalAssetFile(assetsRootPath, payload.imagePath)
+        val file = remember(resolvedAssetPaths, payload.imagePath) {
+            lookupResolvedAssetFile(resolvedAssetPaths, payload.imagePath)
         }
         val answers = remember(question.id) { mutableStateMapOf<Int, String>() }
         var activeBoxIndex by remember(question.id) { mutableStateOf(payload.boxes.firstOrNull()?.index) }

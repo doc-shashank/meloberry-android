@@ -1,11 +1,11 @@
 package com.meloberry.android.ui.player
 
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,12 +40,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -57,20 +60,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.meloberry.android.data.db.SessionEntity
-import com.meloberry.android.data.pkg.ArticleBlockPackageDto
-import com.meloberry.android.data.pkg.QuestionPackageDto
+import androidx.window.core.layout.WindowWidthSizeClass
+import com.meloberry.android.data.model.ArticleBlockPackageDto
+import com.meloberry.android.data.model.ArticleLinkCardDto
+import com.meloberry.android.data.model.QuestionPackageDto
+import com.meloberry.android.domain.model.PlayableSlide
+import com.meloberry.android.domain.model.SessionAnalysisReportDto
+import com.meloberry.android.domain.model.SlideTelemetryRecord
 import com.meloberry.android.ui.richtext.MeloberryMarkdownText
 import com.meloberry.android.ui.specs.tier1.AssertionReasonQuestionView
 import com.meloberry.android.ui.specs.tier1.CalloutBlockView
@@ -93,23 +101,17 @@ import com.meloberry.android.ui.specs.tier2.MechanismQuestionView
 import com.meloberry.android.ui.specs.tier2.RelabelQuestionView
 import com.meloberry.android.ui.theme.LocalMeloberryColors
 import kotlinx.coroutines.launch
+import java.io.File
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StudyPlayerScreen(
-    session: SessionEntity,
+fun StudyPlayerRoute(
     onBack: () -> Unit,
+    modifier: Modifier = Modifier,
     viewModel: StudyPlayerViewModel = hiltViewModel()
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val tokens = LocalMeloberryColors.current
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
-    val scope = rememberCoroutineScope()
-    var showOutline by remember { mutableStateOf(false) }
-
-    LaunchedEffect(session.sessionKey) {
-        viewModel.loadSession(session)
-    }
+    val context = LocalContext.current
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -125,9 +127,72 @@ fun StudyPlayerScreen(
         }
     }
 
-    if (state.isLoading) {
+    LaunchedEffect(uiState.pendingShareFilePath) {
+        val filePath = uiState.pendingShareFilePath
+        if (filePath != null) {
+            runCatching {
+                val file = File(filePath)
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/json"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_TITLE, file.name)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(intent, "Share Session Analysis"))
+            }
+            viewModel.onShareHandled()
+        }
+    }
+
+    StudyPlayerScreen(
+        uiState = uiState,
+        onBack = onBack,
+        onSlideChanged = viewModel::onSlideChanged,
+        onUserInteraction = viewModel::onUserInteraction,
+        onRevealNextStage = viewModel::revealNextStage,
+        onRevealAllStages = viewModel::revealAllStages,
+        onRecordOutcome = viewModel::recordSlideOutcome,
+        onCompleteSession = viewModel::completeSession,
+        onDismissSummary = viewModel::dismissSummary,
+        onRequestShareAnalysis = viewModel::requestShareAnalysis,
+        onMessageShown = viewModel::onMessageShown,
+        modifier = modifier
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StudyPlayerScreen(
+    uiState: StudyPlayerUiState,
+    onBack: () -> Unit,
+    onSlideChanged: (Int) -> Unit,
+    onUserInteraction: () -> Unit,
+    onRevealNextStage: (Int, List<Int>) -> Unit,
+    onRevealAllStages: (Int, List<Int>) -> Unit,
+    onRecordOutcome: (SlideTelemetryRecord) -> Unit,
+    onCompleteSession: () -> Unit,
+    onDismissSummary: () -> Unit,
+    onRequestShareAnalysis: () -> Unit,
+    onMessageShown: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalMeloberryColors.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var showOutline by remember { mutableStateOf(false) }
+
+    val currentMessage = uiState.userMessages.firstOrNull()
+    LaunchedEffect(currentMessage?.id) {
+        if (currentMessage != null) {
+            snackbarHostState.showSnackbar(currentMessage.text)
+            onMessageShown(currentMessage.id)
+        }
+    }
+
+    if (uiState.isLoading) {
         Box(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxSize()
                 .background(tokens.background),
             contentAlignment = Alignment.Center
@@ -137,12 +202,14 @@ fun StudyPlayerScreen(
         return
     }
 
-    if (state.error != null) {
+    if (uiState.error != null) {
         Scaffold(
+            modifier = modifier,
             containerColor = tokens.background,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
-                    title = { Text(state.sessionTitle) },
+                    title = { Text(uiState.sessionTitle) },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -158,19 +225,21 @@ fun StudyPlayerScreen(
                     .padding(24.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(state.error!!, color = tokens.bad, style = MaterialTheme.typography.bodyLarge)
+                Text(uiState.error, color = tokens.bad, style = MaterialTheme.typography.bodyLarge)
             }
         }
         return
     }
 
-    val slides = state.slides
+    val slides = uiState.slides
     if (slides.isEmpty()) {
         Scaffold(
+            modifier = modifier,
             containerColor = tokens.background,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
-                    title = { Text(state.sessionTitle) },
+                    title = { Text(uiState.sessionTitle) },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -192,46 +261,54 @@ fun StudyPlayerScreen(
     }
 
     val pagerState = rememberPagerState(
-        initialPage = state.initialSlideIndex.coerceIn(0, slides.lastIndex),
+        initialPage = uiState.initialSlideIndex.coerceIn(0, slides.lastIndex),
         pageCount = { slides.size }
     )
 
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.currentPage }.collect { page ->
-            viewModel.onSlideChanged(page)
+            onSlideChanged(page)
         }
     }
 
-    val report = state.completedReport
+    val report = uiState.completedReport
     if (report != null) {
-        CompletionSummaryView(
-            report = report,
-            onShareAnalysis = viewModel::shareAnalysisJson,
-            onDone = onBack,
-            onKeepReviewing = viewModel::dismissSummary
-        )
+        Scaffold(
+            modifier = modifier,
+            containerColor = tokens.background,
+            snackbarHost = { SnackbarHost(snackbarHostState) }
+        ) { innerPadding ->
+            CompletionSummaryView(
+                report = report,
+                onShareAnalysis = onRequestShareAnalysis,
+                onDone = onBack,
+                onKeepReviewing = onDismissSummary,
+                modifier = Modifier.padding(innerPadding)
+            )
+        }
         return
     }
 
     val progressFraction = (pagerState.currentPage + 1).toFloat() / slides.size.toFloat()
+    val isWideTablet = currentWindowAdaptiveInfo()
+        .windowSizeClass.windowWidthSizeClass == WindowWidthSizeClass.EXPANDED
 
-    BoxWithConstraints(
-        modifier = Modifier
+    Box(
+        modifier = modifier
             .fillMaxSize()
             .background(tokens.background)
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
                         awaitPointerEvent(PointerEventPass.Initial)
-                        viewModel.onUserInteraction()
+                        onUserInteraction()
                     }
                 }
             }
     ) {
-        val isWideTablet = maxWidth >= 840.dp
-
         Scaffold(
             containerColor = tokens.background,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 Column {
                     TopAppBar(
@@ -247,7 +324,7 @@ fun StudyPlayerScreen(
                         title = {
                             Column {
                                 Text(
-                                    state.sessionTitle,
+                                    uiState.sessionTitle,
                                     style = MaterialTheme.typography.titleMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -298,7 +375,7 @@ fun StudyPlayerScreen(
                         }
 
                         if (pagerState.currentPage == slides.lastIndex) {
-                            Button(onClick = viewModel::completeSession) {
+                            Button(onClick = onCompleteSession) {
                                 Icon(Icons.Default.CheckCircle, contentDescription = null)
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Finish")
@@ -343,15 +420,15 @@ fun StudyPlayerScreen(
                     modifier = Modifier.weight(1f).fillMaxHeight()
                 ) { pageIndex ->
                     val slide = slides[pageIndex]
-                    val revealedStep = state.revealedStageBySlide[pageIndex] ?: 0
+                    val revealedStep = uiState.revealedStageBySlide[pageIndex] ?: 0
                     SlidePageBody(
                         slide = slide,
                         allSlides = slides,
-                        assetsRootPath = state.assetsRootPath,
+                        resolvedAssetPaths = uiState.resolvedAssetPaths,
                         revealedStageStep = revealedStep,
-                        onRevealNext = { stages -> viewModel.revealNextStage(pageIndex, stages) },
-                        onRevealAll = { stages -> viewModel.revealAllStages(pageIndex, stages) },
-                        onRecordOutcome = viewModel::recordSlideOutcome,
+                        onRevealNext = { stages -> onRevealNextStage(pageIndex, stages) },
+                        onRevealAll = { stages -> onRevealAllStages(pageIndex, stages) },
+                        onRecordOutcome = onRecordOutcome,
                         onJumpToSlide = { target ->
                             if (target in slides.indices) {
                                 scope.launch { pagerState.animateScrollToPage(target) }
@@ -449,7 +526,7 @@ private fun SlideOutlineContent(
 private fun SlidePageBody(
     slide: PlayableSlide,
     allSlides: List<PlayableSlide>,
-    assetsRootPath: String,
+    resolvedAssetPaths: Map<String, String>,
     revealedStageStep: Int,
     onRevealNext: (List<Int>) -> Unit,
     onRevealAll: (List<Int>) -> Unit,
@@ -467,12 +544,14 @@ private fun SlidePageBody(
         when (slide) {
             is PlayableSlide.ArticleSlide -> {
                 Text(slide.title, style = MaterialTheme.typography.headlineMedium, color = tokens.text)
-                val maxStageValue = slide.stageIndices.getOrNull(revealedStageStep.coerceIn(0, (slide.stageIndices.size - 1).coerceAtLeast(0))) ?: Int.MAX_VALUE
+                val maxStageValue = slide.stageIndices.getOrNull(
+                    revealedStageStep.coerceIn(0, (slide.stageIndices.size - 1).coerceAtLeast(0))
+                ) ?: Int.MAX_VALUE
                 val visibleBlocks = slide.blocks.filter { it.stageIndex <= maxStageValue }
                 visibleBlocks.forEach { block ->
                     ArticleBlockDispatcher(
                         block = block,
-                        assetsRootPath = assetsRootPath,
+                        resolvedAssetPaths = resolvedAssetPaths,
                         allSlides = allSlides,
                         onJumpToSlide = onJumpToSlide
                     )
@@ -495,7 +574,7 @@ private fun SlidePageBody(
                 QuestionSlideDispatcher(
                     slide = slide,
                     question = slide.question,
-                    assetsRootPath = assetsRootPath,
+                    resolvedAssetPaths = resolvedAssetPaths,
                     onRecordOutcome = onRecordOutcome
                 )
             }
@@ -503,7 +582,7 @@ private fun SlidePageBody(
                 CaseStudyView(
                     slide = slide,
                     allSlides = allSlides,
-                    assetsRootPath = assetsRootPath,
+                    resolvedAssetPaths = resolvedAssetPaths,
                     onJumpToSlide = onJumpToSlide,
                     onRecordOutcome = onRecordOutcome
                 )
@@ -516,24 +595,23 @@ private fun SlidePageBody(
 private fun normalizeSpecKind(raw: String): String =
     raw.trim().replace("-", "").replace("_", "").lowercase()
 
-/** Dispatches all Tier-1 (and Slice 5 Tier-2) native Compose article block renderers. */
 @Composable
 fun ArticleBlockDispatcher(
     block: ArticleBlockPackageDto,
-    assetsRootPath: String,
+    resolvedAssetPaths: Map<String, String>,
     allSlides: List<PlayableSlide>,
     onJumpToSlide: (Int) -> Unit
 ) {
     when (normalizeSpecKind(block.kind)) {
         "text", "markdown" -> TextBlockView(block = block)
-        "image", "figure" -> ImageBlockView(block = block, assetsRootPath = assetsRootPath)
+        "image", "figure" -> ImageBlockView(block = block, resolvedAssetPaths = resolvedAssetPaths)
         "callout" -> CalloutBlockView(block = block)
         "table" -> TableBlockView(block = block)
         "reveal" -> RevealBlockView(block = block)
-        "diagramexplore", "diagram" -> DiagramExploreBlockView(block = block, assetsRootPath = assetsRootPath)
+        "diagramexplore", "diagram" -> DiagramExploreBlockView(block = block, resolvedAssetPaths = resolvedAssetPaths)
         "link" -> {
             val single = listOf(
-                com.meloberry.android.data.pkg.ArticleLinkCardDto(
+                ArticleLinkCardDto(
                     id = block.refKey ?: block.id,
                     title = block.title.orEmpty(),
                     text = block.textContent.orEmpty(),
@@ -558,7 +636,7 @@ fun ArticleBlockDispatcher(
                         MeloberryMarkdownText(markdown = block.textContent)
                     } else {
                         Text(
-                            "[${block.kind}] renderer queued for Slice 5.",
+                            "[${block.kind}] renderer unavailable.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = tokens.muted
                         )
@@ -569,25 +647,24 @@ fun ArticleBlockDispatcher(
     }
 }
 
-/** Dispatches all Tier-1 (and Slice 5 Tier-2) native Compose question renderers. */
 @Composable
 fun QuestionSlideDispatcher(
     slide: PlayableSlide.QuestionSlide,
     question: QuestionPackageDto,
-    assetsRootPath: String,
+    resolvedAssetPaths: Map<String, String>,
     onRecordOutcome: (SlideTelemetryRecord) -> Unit
 ) {
     when (normalizeSpecKind(question.questionType)) {
         "mcq", "multiplechoice" -> McqQuestionView(
             slide = slide,
             question = question,
-            assetsRootPath = assetsRootPath,
+            resolvedAssetPaths = resolvedAssetPaths,
             onRecordOutcome = onRecordOutcome
         )
         "flashcard" -> FlashcardQuestionView(
             slide = slide,
             question = question,
-            assetsRootPath = assetsRootPath,
+            resolvedAssetPaths = resolvedAssetPaths,
             onRecordOutcome = onRecordOutcome
         )
         "fillblank", "fillintheblank" -> FillBlankQuestionView(
@@ -603,19 +680,19 @@ fun QuestionSlideDispatcher(
         "numeric" -> NumericQuestionView(
             slide = slide,
             question = question,
-            assetsRootPath = assetsRootPath,
+            resolvedAssetPaths = resolvedAssetPaths,
             onRecordOutcome = onRecordOutcome
         )
         "spoterror", "spottheerror" -> SpotErrorQuestionView(
             slide = slide,
             question = question,
-            assetsRootPath = assetsRootPath,
+            resolvedAssetPaths = resolvedAssetPaths,
             onRecordOutcome = onRecordOutcome
         )
         "relabel", "relabelimage" -> RelabelQuestionView(
             slide = slide,
             question = question,
-            assetsRootPath = assetsRootPath,
+            resolvedAssetPaths = resolvedAssetPaths,
             onRecordOutcome = onRecordOutcome
         )
         "classify" -> ClassifyQuestionView(
@@ -656,7 +733,7 @@ fun QuestionSlideDispatcher(
                         )
                     }
                     Text(
-                        "Interactive ${question.questionType} renderer queued for Slice 5.",
+                        "Interactive ${question.questionType} renderer unavailable.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = tokens.muted
                     )
@@ -671,12 +748,13 @@ private fun CompletionSummaryView(
     report: SessionAnalysisReportDto,
     onShareAnalysis: () -> Unit,
     onDone: () -> Unit,
-    onKeepReviewing: () -> Unit
+    onKeepReviewing: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val tokens = LocalMeloberryColors.current
     val summary = report.summary
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .background(tokens.background)
             .verticalScroll(rememberScrollState())

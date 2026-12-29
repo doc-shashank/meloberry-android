@@ -26,10 +26,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.meloberry.android.domain.logic.CaseStudyTelemetryAggregator
+import com.meloberry.android.domain.model.PlayableSlide
+import com.meloberry.android.domain.model.SlideTelemetryRecord
 import com.meloberry.android.ui.player.ArticleBlockDispatcher
-import com.meloberry.android.ui.player.PlayableSlide
 import com.meloberry.android.ui.player.QuestionSlideDispatcher
-import com.meloberry.android.ui.player.SlideTelemetryRecord
 import com.meloberry.android.ui.specs.tier1.LinkBlockView
 import com.meloberry.android.ui.theme.LocalMeloberryColors
 
@@ -37,7 +38,7 @@ import com.meloberry.android.ui.theme.LocalMeloberryColors
 fun CaseStudyView(
     slide: PlayableSlide.CaseStudySlide,
     allSlides: List<PlayableSlide>,
-    assetsRootPath: String,
+    resolvedAssetPaths: Map<String, String>,
     onJumpToSlide: (Int) -> Unit,
     onRecordOutcome: (SlideTelemetryRecord) -> Unit,
     modifier: Modifier = Modifier
@@ -72,7 +73,7 @@ fun CaseStudyView(
                 slide.vignetteBlocks.forEach { block ->
                     ArticleBlockDispatcher(
                         block = block,
-                        assetsRootPath = assetsRootPath,
+                        resolvedAssetPaths = resolvedAssetPaths,
                         allSlides = allSlides,
                         onJumpToSlide = onJumpToSlide
                     )
@@ -120,7 +121,7 @@ fun CaseStudyView(
                         refKey = activeQ.refKey ?: slide.refKey
                     ),
                     question = activeQ,
-                    assetsRootPath = assetsRootPath,
+                    resolvedAssetPaths = resolvedAssetPaths,
                     onRecordOutcome = { rec -> recordSubOutcome(activeQ.id, rec) }
                 )
 

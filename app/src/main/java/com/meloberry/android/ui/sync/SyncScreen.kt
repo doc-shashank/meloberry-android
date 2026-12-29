@@ -52,20 +52,56 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.meloberry.android.data.sync.DiscoveredDesktop
-import com.meloberry.android.data.sync.PairingQrData
+import com.meloberry.android.domain.model.DiscoveredDesktop
+import com.meloberry.android.domain.model.PairingQrData
+import com.meloberry.android.domain.model.RemoteCatalogSession
+import com.meloberry.android.domain.model.ThemeMode
 import com.meloberry.android.ui.theme.LocalMeloberryColors
-import com.meloberry.android.ui.theme.MeloberryThemeMode
 import com.meloberry.android.ui.theme.meloberryColorTokensFor
 
 @Composable
-fun SyncScreen(
-    viewModel: SyncViewModel,
-    themeMode: MeloberryThemeMode,
-    onSelectTheme: (MeloberryThemeMode) -> Unit
+fun SyncRoute(
+    themeMode: ThemeMode,
+    onSelectTheme: (ThemeMode) -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: SyncViewModel = hiltViewModel()
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    DisposableEffect(Unit) {
+        viewModel.startDiscovery()
+        onDispose { viewModel.stopDiscovery() }
+    }
+
+    SyncScreen(
+        uiState = uiState,
+        themeMode = themeMode,
+        onSelectTheme = onSelectTheme,
+        onPairWithLink = { link -> viewModel.pairWithLink(link) },
+        onPairWithQr = { qr -> viewModel.pairWithQr(qr) },
+        onSyncNow = viewModel::syncNow,
+        onUnpair = viewModel::unpair,
+        onTogglePin = viewModel::togglePin,
+        onMessageShown = viewModel::onMessageShown,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun SyncScreen(
+    uiState: SyncUiState,
+    themeMode: ThemeMode,
+    onSelectTheme: (ThemeMode) -> Unit,
+    onPairWithLink: (String) -> Unit,
+    onPairWithQr: (PairingQrData) -> Unit,
+    onSyncNow: () -> Unit,
+    onUnpair: () -> Unit,
+    onTogglePin: (RemoteCatalogSession, Boolean) -> Unit,
+    onMessageShown: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val tokens = LocalMeloberryColors.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showScanner by remember { mutableStateOf(false) }
@@ -78,26 +114,22 @@ fun SyncScreen(
     var manualFp by remember { mutableStateOf("") }
     var manualName by remember { mutableStateOf("") }
 
-    DisposableEffect(Unit) {
-        viewModel.startDiscovery()
-        onDispose { viewModel.stopDiscovery() }
-    }
-
-    LaunchedEffect(state.isDeviceRevoked) {
-        if (!state.isDeviceRevoked) {
+    LaunchedEffect(uiState.isDeviceRevoked) {
+        if (!uiState.isDeviceRevoked) {
             showRePairPanel = false
         }
     }
 
-    LaunchedEffect(state.statusMessage, state.errorMessage) {
-        val msg = state.errorMessage ?: state.statusMessage
-        if (msg != null) {
-            snackbarHostState.showSnackbar(msg)
-            viewModel.clearMessages()
+    val currentMessage = uiState.userMessages.firstOrNull()
+    LaunchedEffect(currentMessage?.id) {
+        if (currentMessage != null) {
+            snackbarHostState.showSnackbar(currentMessage.text)
+            onMessageShown(currentMessage.id)
         }
     }
 
     Scaffold(
+        modifier = modifier,
         containerColor = tokens.background,
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
@@ -112,7 +144,7 @@ fun SyncScreen(
             Text("Sync & Settings", style = MaterialTheme.typography.headlineMedium, color = tokens.text)
 
             // Pending telemetry queue badge
-            if (state.pendingTelemetryCount > 0) {
+            if (uiState.pendingTelemetryCount > 0) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -126,7 +158,7 @@ fun SyncScreen(
                     ) {
                         Icon(Icons.Default.CloudUpload, contentDescription = null, tint = tokens.warn)
                         Text(
-                            "${state.pendingTelemetryCount} completed session report(s) waiting to sync to Desktop.",
+                            "${uiState.pendingTelemetryCount} completed session report(s) waiting to sync to Desktop.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = tokens.text
                         )
@@ -134,10 +166,9 @@ fun SyncScreen(
                 }
             }
 
-            // Paired Desktop card or Pairing UI
-            val paired = state.pairedDesktop
+            val paired = uiState.pairedDesktop
             if (paired != null) {
-                if (state.isDeviceRevoked) {
+                if (uiState.isDeviceRevoked) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
@@ -168,13 +199,13 @@ fun SyncScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     onClick = { showRePairPanel = true },
-                                    enabled = !state.isBusy
+                                    enabled = !uiState.isBusy
                                 ) {
                                     Text("Re-pair via QR / Link")
                                 }
                                 OutlinedButton(
                                     onClick = { showScanner = true },
-                                    enabled = !state.isBusy
+                                    enabled = !uiState.isBusy
                                 ) {
                                     Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -188,8 +219,8 @@ fun SyncScreen(
                 if (showRePairPanel) {
                     PairingCard(
                         title = "Re-pair Meloberry Studio",
-                        isBusy = state.isBusy,
-                        discoveredDesktops = state.discoveredDesktops,
+                        isBusy = uiState.isBusy,
+                        discoveredDesktops = uiState.discoveredDesktops,
                         pairingLink = pairingLink,
                         onPairingLinkChange = { pairingLink = it },
                         manualHost = manualHost,
@@ -207,12 +238,12 @@ fun SyncScreen(
                         },
                         onScanQr = { showScanner = true },
                         onPairWithLink = {
-                            viewModel.pairWithLink(pairingLink)
+                            onPairWithLink(pairingLink)
                             pairingLink = ""
                         },
                         onPairManual = {
                             val port = manualPort.toIntOrNull() ?: return@PairingCard
-                            viewModel.pairWithQr(
+                            onPairWithQr(
                                 PairingQrData(
                                     host = manualHost.trim(),
                                     port = port,
@@ -236,7 +267,7 @@ fun SyncScreen(
                             Icon(
                                 Icons.Default.DesktopWindows,
                                 contentDescription = null,
-                                tint = if (state.isDeviceRevoked) tokens.bad else tokens.ok
+                                tint = if (uiState.isDeviceRevoked) tokens.bad else tokens.ok
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(paired.serverName, style = MaterialTheme.typography.titleMedium, color = tokens.text)
@@ -248,23 +279,26 @@ fun SyncScreen(
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = viewModel::syncNow, enabled = !state.isBusy) {
-                                if (state.isBusy) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                            Button(onClick = onSyncNow, enabled = !uiState.isBusy) {
+                                if (uiState.isBusy) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
                                 } else {
                                     Icon(Icons.Default.Sync, contentDescription = null)
                                 }
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Sync Now")
                             }
-                            TextButton(onClick = viewModel::unpair) {
+                            TextButton(onClick = onUnpair) {
                                 Text("Unpair", color = tokens.bad)
                             }
                         }
                     }
                 }
 
-                // Desktop Catalog browser
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -273,11 +307,11 @@ fun SyncScreen(
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Desktop Session Catalog", style = MaterialTheme.typography.titleMedium, color = tokens.text)
-                        if (state.remoteCatalog.isEmpty()) {
+                        if (uiState.remoteCatalog.isEmpty()) {
                             Text("Tap Sync Now to browse sessions available on your Desktop.", style = MaterialTheme.typography.bodyMedium, color = tokens.muted)
                         } else {
-                            state.remoteCatalog.forEach { item ->
-                                val isPinned = item.sessionId in state.pinnedSessionIds
+                            uiState.remoteCatalog.forEach { item ->
+                                val isPinned = item.sessionId in uiState.pinnedSessionIds
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(12.dp),
@@ -297,11 +331,11 @@ fun SyncScreen(
                                             )
                                         }
                                         if (isPinned) {
-                                            OutlinedButton(onClick = { viewModel.togglePin(item, isCurrentlyPinned = true) }, enabled = !state.isBusy) {
+                                            OutlinedButton(onClick = { onTogglePin(item, true) }, enabled = !uiState.isBusy) {
                                                 Text("Remove", color = tokens.bad)
                                             }
                                         } else {
-                                            Button(onClick = { viewModel.togglePin(item, isCurrentlyPinned = false) }, enabled = !state.isBusy) {
+                                            Button(onClick = { onTogglePin(item, false) }, enabled = !uiState.isBusy) {
                                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
                                                 Text("Pin")
@@ -316,8 +350,8 @@ fun SyncScreen(
             } else {
                 PairingCard(
                     title = "Pair Meloberry Studio",
-                    isBusy = state.isBusy,
-                    discoveredDesktops = state.discoveredDesktops,
+                    isBusy = uiState.isBusy,
+                    discoveredDesktops = uiState.discoveredDesktops,
                     pairingLink = pairingLink,
                     onPairingLinkChange = { pairingLink = it },
                     manualHost = manualHost,
@@ -335,12 +369,12 @@ fun SyncScreen(
                     },
                     onScanQr = { showScanner = true },
                     onPairWithLink = {
-                        viewModel.pairWithLink(pairingLink)
+                        onPairWithLink(pairingLink)
                         pairingLink = ""
                     },
                     onPairManual = {
                         val port = manualPort.toIntOrNull() ?: return@PairingCard
-                        viewModel.pairWithQr(
+                        onPairWithQr(
                             PairingQrData(
                                 host = manualHost.trim(),
                                 port = port,
@@ -362,8 +396,8 @@ fun SyncScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Appearance Theme", style = MaterialTheme.typography.titleMedium, color = tokens.text)
-                    MeloberryThemeMode.entries.forEach { mode ->
-                        val preview = meloberryColorTokensFor(mode, systemDark = mode == MeloberryThemeMode.Dark)
+                    ThemeMode.entries.forEach { mode ->
+                        val preview = meloberryColorTokensFor(mode, systemDark = mode == ThemeMode.Dark)
                         val selected = mode == themeMode
                         Surface(
                             modifier = Modifier
@@ -396,7 +430,7 @@ fun SyncScreen(
         QrScannerDialog(
             onQrScanned = { qr ->
                 showScanner = false
-                viewModel.pairWithQr(qr)
+                onPairWithQr(qr)
             },
             onDismiss = { showScanner = false }
         )

@@ -49,8 +49,8 @@ import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
-import com.meloberry.android.data.sync.PairingQrData
-import com.meloberry.android.data.sync.PairingUriParser
+import com.meloberry.android.domain.logic.PairingUriParser
+import com.meloberry.android.domain.model.PairingQrData
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 

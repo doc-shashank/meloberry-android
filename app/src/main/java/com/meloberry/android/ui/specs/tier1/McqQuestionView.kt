@@ -31,9 +31,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.meloberry.android.data.pkg.QuestionPackageDto
-import com.meloberry.android.ui.player.PlayableSlide
-import com.meloberry.android.ui.player.SlideTelemetryRecord
+import com.meloberry.android.data.model.QuestionPackageDto
+import com.meloberry.android.domain.logic.McqEvaluation
+import com.meloberry.android.domain.logic.McqEvaluator
+import com.meloberry.android.domain.model.PlayableSlide
+import com.meloberry.android.domain.model.SlideTelemetryRecord
 import com.meloberry.android.ui.richtext.MeloberryMarkdownText
 import com.meloberry.android.ui.theme.LocalMeloberryColors
 
@@ -41,7 +43,7 @@ import com.meloberry.android.ui.theme.LocalMeloberryColors
 fun McqQuestionView(
     slide: PlayableSlide.QuestionSlide,
     question: QuestionPackageDto,
-    assetsRootPath: String,
+    resolvedAssetPaths: Map<String, String>,
     onRecordOutcome: (SlideTelemetryRecord) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -66,7 +68,7 @@ fun McqQuestionView(
             if (!question.promptText.isNullOrBlank()) {
                 MeloberryMarkdownText(markdown = question.promptText)
             }
-            QuestionPromptImage(assetsRootPath, question.promptImagePath)
+            QuestionPromptImage(resolvedAssetPaths, question.promptImagePath)
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 options.forEach { option ->
@@ -124,8 +126,8 @@ fun McqQuestionView(
                                         baseStyle = MaterialTheme.typography.bodyLarge
                                     )
                                 }
-                                val optFile = remember(assetsRootPath, option.imagePath) {
-                                    resolveLocalAssetFile(assetsRootPath, option.imagePath)
+                                val optFile = remember(resolvedAssetPaths, option.imagePath) {
+                                    lookupResolvedAssetFile(resolvedAssetPaths, option.imagePath)
                                 }
                                 if (optFile != null) {
                                     AsyncImage(

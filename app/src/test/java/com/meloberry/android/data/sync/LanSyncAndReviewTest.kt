@@ -1,6 +1,17 @@
 package com.meloberry.android.data.sync
 
-import com.meloberry.android.data.db.PendingExamMutationEntity
+import com.meloberry.android.data.source.remote.LanSyncJson
+import com.meloberry.android.data.source.remote.PinnedTlsCertificateVerifier
+import com.meloberry.android.data.source.remote.PinnedTlsOkHttpFactory
+import com.meloberry.android.data.source.remote.classifyExamMutationHttpResponse
+import com.meloberry.android.domain.logic.CatalogSyncDiffCalculator
+import com.meloberry.android.domain.logic.ExamTargetOfflineMerger
+import com.meloberry.android.domain.logic.PairingUriParser
+import com.meloberry.android.domain.model.ExamMutationKind
+import com.meloberry.android.domain.model.ExamMutationPushResult
+import com.meloberry.android.domain.model.ExamTarget
+import com.meloberry.android.domain.model.PendingExamMutation
+import com.meloberry.android.domain.model.RemoteCatalogSession
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
@@ -62,20 +73,20 @@ class LanSyncAndReviewTest {
 
     @Test
     fun classifyExamMutationHttpResponse_distinguishesSuccess401ClientValidationAndTransientErrors() {
-        assertEquals(ExamMutationPushResult.Success, classifyExamMutationHttpResponse(200, """{"deleted":true}"""))
-        assertEquals(ExamMutationPushResult.Unauthorized401, classifyExamMutationHttpResponse(401, """{"error":{"code":"LanSync.Unauthorized","message":"A valid companion bearer token is required."}}"""))
+        assertEquals(ExamMutationPushResult.Accepted, classifyExamMutationHttpResponse(200, """{"deleted":true}"""))
+        assertTrue(classifyExamMutationHttpResponse(401, """{"error":{"code":"LanSync.Unauthorized","message":"A valid companion bearer token is required."}}""") is ExamMutationPushResult.Revoked)
 
         val rejected = classifyExamMutationHttpResponse(
             400,
             """{"error":{"code":"LanSync.InvalidInput","message":"Exam target date must be in the future."}}"""
         )
-        assertTrue(rejected is ExamMutationPushResult.RejectedClientError)
-        assertEquals(400, (rejected as ExamMutationPushResult.RejectedClientError).code)
+        assertTrue(rejected is ExamMutationPushResult.Rejected)
+        assertEquals(400, (rejected as ExamMutationPushResult.Rejected).statusCode)
         assertEquals("Exam target date must be in the future.", rejected.message)
 
         val rejected422 = classifyExamMutationHttpResponse(422, """{"error":"Unknown workspace"}""")
-        assertTrue(rejected422 is ExamMutationPushResult.RejectedClientError)
-        assertEquals("Unknown workspace", (rejected422 as ExamMutationPushResult.RejectedClientError).message)
+        assertTrue(rejected422 is ExamMutationPushResult.Rejected)
+        assertEquals("Unknown workspace", (rejected422 as ExamMutationPushResult.Rejected).message)
 
         val transient503 = classifyExamMutationHttpResponse(503, """{"error":"Busy"}""")
         assertTrue(transient503 is ExamMutationPushResult.TransientFailure)
@@ -199,9 +210,9 @@ class LanSyncAndReviewTest {
     @Test
     fun catalogSyncDiffCalculator_selectsOnlyPinnedSessionsWithChangedContentHash() {
         val remote = listOf(
-            LanCatalogSessionDto("S1", "Cardio", null, "Med", "Cardio", 1, 5, null, "hash_new_1"),
-            LanCatalogSessionDto("S2", "Renal", null, "Med", "Renal", 1, 4, null, "hash_same_2"),
-            LanCatalogSessionDto("S3", "Unpinned", null, "Med", "Neuro", 1, 3, null, "hash_3")
+            RemoteCatalogSession("S1", "Cardio", null, "Med", "Cardio", 1, 5, null, "hash_new_1"),
+            RemoteCatalogSession("S2", "Renal", null, "Med", "Renal", 1, 4, null, "hash_same_2"),
+            RemoteCatalogSession("S3", "Unpinned", null, "Med", "Neuro", 1, 3, null, "hash_3")
         )
         val localPinnedHashes = mapOf(
             "S1" to "hash_old_1",
@@ -215,13 +226,13 @@ class LanSyncAndReviewTest {
     @Test
     fun examTargetOfflineMerger_overlaysQueuedUpsertsAndDeletesOptimistically() {
         val cached = listOf(
-            ExamTargetDto("S1", "Midterm", "2027-03-01T00:00:00Z", 30, "2026-12-28T00:00:00Z"),
-            ExamTargetDto("S2", "Old Quiz", "2027-02-01T00:00:00Z", 20, "2026-12-28T00:00:00Z")
+            ExamTarget("S1", "Midterm", "2027-03-01T00:00:00Z", 30, "2026-12-28T00:00:00Z"),
+            ExamTarget("S2", "Old Quiz", "2027-02-01T00:00:00Z", 20, "2026-12-28T00:00:00Z")
         )
         val mutations = listOf(
-            PendingExamMutationEntity("S2", "DELETE", null, null, null, 1_766_883_600_000L),
-            PendingExamMutationEntity("S1", "UPSERT", "Midterm Updated", "2027-03-15T00:00:00Z", 45, 1_766_883_660_000L),
-            PendingExamMutationEntity("S3", "UPSERT", "Boards", "2027-07-01T00:00:00Z", 60, 1_766_883_720_000L)
+            PendingExamMutation("S2", ExamMutationKind.DELETE, null, null, null, 1_766_883_600_000L),
+            PendingExamMutation("S1", ExamMutationKind.UPSERT, "Midterm Updated", "2027-03-15T00:00:00Z", 45, 1_766_883_660_000L),
+            PendingExamMutation("S3", ExamMutationKind.UPSERT, "Boards", "2027-07-01T00:00:00Z", 60, 1_766_883_720_000L)
         )
 
         val merged = ExamTargetOfflineMerger.applyPendingMutations(cached, mutations)

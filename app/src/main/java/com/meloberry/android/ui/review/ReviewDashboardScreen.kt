@@ -3,11 +3,8 @@ package com.meloberry.android.ui.review
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,6 +42,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,38 +59,78 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.meloberry.android.data.db.SessionEntity
-import com.meloberry.android.data.sync.AccuracyTrendPointDto
-import com.meloberry.android.data.sync.ExamTargetDto
-import com.meloberry.android.data.sync.ForecastDayPointDto
+import androidx.window.core.layout.WindowWidthSizeClass
+import com.meloberry.android.domain.model.AccuracyTrendPoint
+import com.meloberry.android.domain.model.ExamTarget
+import com.meloberry.android.domain.model.ForecastDayPoint
 import com.meloberry.android.ui.theme.LocalMeloberryColors
 import java.time.Duration
 import java.time.Instant
 import kotlin.math.max
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReviewDashboardScreen(
-    viewModel: ReviewViewModel,
-    onLaunchSession: (SessionEntity) -> Unit
+fun ReviewRoute(
+    onLaunchSession: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: ReviewViewModel = hiltViewModel()
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val tokens = LocalMeloberryColors.current
-    val snackbarHostState = remember { SnackbarHostState() }
-    var showCramSheet by remember { mutableStateOf(false) }
-    var editingExam by remember { mutableStateOf<ExamTargetDto?>(null) }
-    var showAddExamDialog by remember { mutableStateOf(false) }
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    LaunchedEffect(state.statusMessage, state.errorMessage) {
-        val msg = state.errorMessage ?: state.statusMessage
-        if (msg != null) {
-            snackbarHostState.showSnackbar(msg)
-            viewModel.clearMessages()
+    LaunchedEffect(uiState.pendingLaunchSessionKey) {
+        val sessionKey = uiState.pendingLaunchSessionKey
+        if (sessionKey != null) {
+            viewModel.onDeckLaunchHandled()
+            onLaunchSession(sessionKey)
         }
     }
 
+    ReviewDashboardScreen(
+        uiState = uiState,
+        onRefresh = viewModel::refreshFromDesktop,
+        onStartDailyReview = { viewModel.startDeck(mode = "review", limit = 30) },
+        onStartCram = { limit, leechesOnly ->
+            viewModel.startDeck(mode = "cram", limit = limit, leechesOnly = leechesOnly)
+        },
+        onUpsertExamTarget = viewModel::upsertExamTarget,
+        onDeleteExamTarget = viewModel::deleteExamTarget,
+        onMessageShown = viewModel::onMessageShown,
+        modifier = modifier
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReviewDashboardScreen(
+    uiState: ReviewUiState,
+    onRefresh: () -> Unit,
+    onStartDailyReview: () -> Unit,
+    onStartCram: (limit: Int, leechesOnly: Boolean) -> Unit,
+    onUpsertExamTarget: (workspaceId: String, examName: String, targetDateUtc: String, dailyCap: Int) -> Unit,
+    onDeleteExamTarget: (String) -> Unit,
+    onMessageShown: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalMeloberryColors.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    var showCramSheet by remember { mutableStateOf(false) }
+    var editingExam by remember { mutableStateOf<ExamTarget?>(null) }
+    var showAddExamDialog by remember { mutableStateOf(false) }
+
+    val currentMessage = uiState.userMessages.firstOrNull()
+    LaunchedEffect(currentMessage?.id) {
+        if (currentMessage != null) {
+            snackbarHostState.showSnackbar(currentMessage.text)
+            onMessageShown(currentMessage.id)
+        }
+    }
+
+    val isExpanded = currentWindowAdaptiveInfo()
+        .windowSizeClass.windowWidthSizeClass == WindowWidthSizeClass.EXPANDED
+
     Scaffold(
+        modifier = modifier,
         containerColor = tokens.background,
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
@@ -111,21 +149,21 @@ fun ReviewDashboardScreen(
             ) {
                 Column {
                     Text("Review & Analytics", style = MaterialTheme.typography.headlineMedium, color = tokens.text)
-                    val syncLabel = state.syncedAtUtc?.let { ts ->
+                    val syncLabel = uiState.syncedAtUtc?.let { ts ->
                         val mins = Duration.ofMillis((System.currentTimeMillis() - ts).coerceAtLeast(0)).toMinutes()
                         if (mins < 1) "Synced just now" else "Last synced ${mins}m ago"
                     } ?: "Offline — sync with Studio to update"
                     Text(syncLabel, style = MaterialTheme.typography.labelMedium, color = tokens.muted)
                 }
-                if (state.isPaired) {
-                    IconButton(onClick = viewModel::refreshFromDesktop, enabled = !state.isBusy) {
+                if (uiState.isPaired) {
+                    IconButton(onClick = onRefresh, enabled = !uiState.isBusy) {
                         Icon(Icons.Default.Sync, contentDescription = "Refresh dashboard", tint = tokens.accent)
                     }
                 }
             }
 
             // Quick Action Banner
-            val dueCount = state.dashboard?.kpis?.dueTodayCount ?: 0
+            val dueCount = uiState.dashboard?.kpis?.dueTodayCount ?: 0
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -136,8 +174,8 @@ fun ReviewDashboardScreen(
                     Text("Daily Study Queue", style = MaterialTheme.typography.titleMedium, color = tokens.accent)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
-                            onClick = { viewModel.startDeck(mode = "review", limit = 30, onDeckReady = onLaunchSession) },
-                            enabled = !state.isBusy && state.isPaired
+                            onClick = onStartDailyReview,
+                            enabled = !uiState.isBusy && uiState.isPaired
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))
@@ -145,7 +183,7 @@ fun ReviewDashboardScreen(
                         }
                         OutlinedButton(
                             onClick = { showCramSheet = true },
-                            enabled = !state.isBusy && state.isPaired
+                            enabled = !uiState.isBusy && uiState.isPaired
                         ) {
                             Text("Cram Session")
                         }
@@ -153,41 +191,38 @@ fun ReviewDashboardScreen(
                 }
             }
 
-            val dash = state.dashboard
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val isWide = maxWidth >= 840.dp
-                val kpiContent: @Composable () -> Unit = {
-                    val kpis = dash?.kpis
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            KpiCard("Due Today", "${kpis?.dueTodayCount ?: 0}", Modifier.weight(1f))
-                            KpiCard("Overdue", "${kpis?.overdueCount ?: 0}", Modifier.weight(1f))
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            KpiCard("Streak", "${kpis?.currentStreakDays ?: 0}d (best ${kpis?.bestStreakDays ?: 0}d)", Modifier.weight(1f))
-                            KpiCard("Accuracy", "${kpis?.recentFinalAccuracyPercent?.toInt() ?: 0}% (1st ${kpis?.recentFirstTryAccuracyPercent?.toInt() ?: 0}%)", Modifier.weight(1f))
-                        }
-                        KpiCard("Active Leeches", "${kpis?.activeLeechCount ?: 0} · ${kpis?.totalTrackedCards ?: 0} tracked cards", Modifier.fillMaxWidth())
+            val dash = uiState.dashboard
+            val kpiContent: @Composable () -> Unit = {
+                val kpis = dash?.kpis
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        KpiCard("Due Today", "${kpis?.dueTodayCount ?: 0}", Modifier.weight(1f))
+                        KpiCard("Overdue", "${kpis?.overdueCount ?: 0}", Modifier.weight(1f))
                     }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        KpiCard("Streak", "${kpis?.currentStreakDays ?: 0}d (best ${kpis?.bestStreakDays ?: 0}d)", Modifier.weight(1f))
+                        KpiCard("Accuracy", "${kpis?.recentFinalAccuracyPercent?.toInt() ?: 0}% (1st ${kpis?.recentFirstTryAccuracyPercent?.toInt() ?: 0}%)", Modifier.weight(1f))
+                    }
+                    KpiCard("Active Leeches", "${kpis?.activeLeechCount ?: 0} · ${kpis?.totalTrackedCards ?: 0} tracked cards", Modifier.fillMaxWidth())
                 }
+            }
 
-                val chartsContent: @Composable () -> Unit = {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ForecastBarChartCard(points = dash?.forecast14Days.orEmpty())
-                        AccuracyTrendCard(points = dash?.accuracyTrend.orEmpty())
-                    }
+            val chartsContent: @Composable () -> Unit = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ForecastBarChartCard(points = dash?.forecast14Days.orEmpty())
+                    AccuracyTrendCard(points = dash?.accuracyTrend.orEmpty())
                 }
+            }
 
-                if (isWide) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Column(modifier = Modifier.weight(1f)) { kpiContent() }
-                        Column(modifier = Modifier.weight(1.2f)) { chartsContent() }
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        kpiContent()
-                        chartsContent()
-                    }
+            if (isExpanded) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(modifier = Modifier.weight(1f)) { kpiContent() }
+                    Column(modifier = Modifier.weight(1.2f)) { chartsContent() }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    kpiContent()
+                    chartsContent()
                 }
             }
 
@@ -206,9 +241,9 @@ fun ReviewDashboardScreen(
                     ) {
                         Column {
                             Text("Exam Targets", style = MaterialTheme.typography.titleMedium, color = tokens.text)
-                            if (state.pendingExamMutationCount > 0) {
+                            if (uiState.pendingExamMutationCount > 0) {
                                 Text(
-                                    "${state.pendingExamMutationCount} change(s) pending Desktop sync",
+                                    "${uiState.pendingExamMutationCount} change(s) pending Desktop sync",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = tokens.warn
                                 )
@@ -220,10 +255,10 @@ fun ReviewDashboardScreen(
                         }
                     }
 
-                    if (state.mergedExamTargets.isEmpty()) {
+                    if (uiState.mergedExamTargets.isEmpty()) {
                         Text("No exam targets configured yet.", style = MaterialTheme.typography.bodyMedium, color = tokens.muted)
                     } else {
-                        state.mergedExamTargets.forEach { target ->
+                        uiState.mergedExamTargets.forEach { target ->
                             val daysLeft = runCatching {
                                 Duration.between(Instant.now(), Instant.parse(target.targetDateUtc)).toDays()
                             }.getOrNull()
@@ -249,7 +284,7 @@ fun ReviewDashboardScreen(
                                     IconButton(onClick = { editingExam = target }) {
                                         Icon(Icons.Default.Edit, contentDescription = "Edit exam target", tint = tokens.muted)
                                     }
-                                    IconButton(onClick = { viewModel.deleteExamTarget(target.workspaceId) }) {
+                                    IconButton(onClick = { onDeleteExamTarget(target.workspaceId) }) {
                                         Icon(Icons.Default.DeleteOutline, contentDescription = "Delete exam target", tint = tokens.bad)
                                     }
                                 }
@@ -260,7 +295,7 @@ fun ReviewDashboardScreen(
             }
 
             // Topic Mastery
-            if (!dash?.topicMastery.isNullOrEmpty()) {
+            if (dash != null && dash.topicMastery.isNotEmpty()) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -269,7 +304,7 @@ fun ReviewDashboardScreen(
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Topic Mastery", style = MaterialTheme.typography.titleMedium, color = tokens.text)
-                        dash!!.topicMastery.forEach { topic ->
+                        dash.topicMastery.forEach { topic ->
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(topic.topicTitle, style = MaterialTheme.typography.bodyMedium, color = tokens.text)
@@ -288,7 +323,7 @@ fun ReviewDashboardScreen(
             }
 
             // Expandable Leech Alerts
-            if (!dash?.weakCards.isNullOrEmpty()) {
+            if (dash != null && dash.weakCards.isNotEmpty()) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -300,7 +335,7 @@ fun ReviewDashboardScreen(
                             Icon(Icons.Default.WarningAmber, contentDescription = null, tint = tokens.warn)
                             Text("Weak Items & Leeches", style = MaterialTheme.typography.titleMedium, color = tokens.text)
                         }
-                        dash!!.weakCards.forEach { wc ->
+                        dash.weakCards.forEach { wc ->
                             var expanded by remember(wc.questionId) { mutableStateOf(false) }
                             Surface(
                                 modifier = Modifier
@@ -356,12 +391,7 @@ fun ReviewDashboardScreen(
                 Button(
                     onClick = {
                         showCramSheet = false
-                        viewModel.startDeck(
-                            mode = "cram",
-                            limit = (limitText.toIntOrNull() ?: 20).coerceIn(1, 200),
-                            leechesOnly = leechesOnly,
-                            onDeckReady = onLaunchSession
-                        )
+                        onStartCram((limitText.toIntOrNull() ?: 20).coerceIn(1, 200), leechesOnly)
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -402,7 +432,7 @@ fun ReviewDashboardScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        viewModel.upsertExamTarget(wsId, name, dateUtc, cap.toIntOrNull() ?: 40)
+                        onUpsertExamTarget(wsId, name, dateUtc, cap.toIntOrNull() ?: 40)
                         showAddExamDialog = false
                         editingExam = null
                     },
@@ -440,7 +470,7 @@ private fun KpiCard(label: String, value: String, modifier: Modifier = Modifier)
 }
 
 @Composable
-private fun ForecastBarChartCard(points: List<ForecastDayPointDto>) {
+private fun ForecastBarChartCard(points: List<ForecastDayPoint>) {
     val tokens = LocalMeloberryColors.current
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -479,7 +509,7 @@ private fun ForecastBarChartCard(points: List<ForecastDayPointDto>) {
 }
 
 @Composable
-private fun AccuracyTrendCard(points: List<AccuracyTrendPointDto>) {
+private fun AccuracyTrendCard(points: List<AccuracyTrendPoint>) {
     val tokens = LocalMeloberryColors.current
     Card(
         modifier = Modifier.fillMaxWidth(),

@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
-import com.meloberry.android.data.pkg.ArticleBlockPackageDto
+import com.meloberry.android.data.model.ArticleBlockPackageDto
 import com.meloberry.android.ui.richtext.MeloberryMarkdownText
 import com.meloberry.android.ui.theme.LocalMeloberryColors
 import java.io.File
@@ -48,12 +48,12 @@ import java.io.File
 @Composable
 fun ImageBlockView(
     block: ArticleBlockPackageDto,
-    assetsRootPath: String,
+    resolvedAssetPaths: Map<String, String>,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalMeloberryColors.current
-    val file = remember(assetsRootPath, block.imagePath) {
-        resolveLocalAssetFile(assetsRootPath, block.imagePath)
+    val file = remember(resolvedAssetPaths, block.imagePath) {
+        lookupResolvedAssetFile(resolvedAssetPaths, block.imagePath)
     }
     var lightboxOpen by remember { mutableStateOf(false) }
 

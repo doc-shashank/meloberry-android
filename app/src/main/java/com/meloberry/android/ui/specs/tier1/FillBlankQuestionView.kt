@@ -25,10 +25,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.meloberry.android.data.pkg.QuestionPackageDto
-import com.meloberry.android.data.pkg.SpecPayloadParser
-import com.meloberry.android.ui.player.PlayableSlide
-import com.meloberry.android.ui.player.SlideTelemetryRecord
+import com.meloberry.android.data.model.QuestionPackageDto
+import com.meloberry.android.data.model.SpecPayloadParser
+import com.meloberry.android.domain.logic.FillBlankEvaluation
+import com.meloberry.android.domain.logic.FillBlankEvaluator
+import com.meloberry.android.domain.model.PlayableSlide
+import com.meloberry.android.domain.model.SlideTelemetryRecord
 import com.meloberry.android.ui.richtext.MeloberryMarkdownText
 import com.meloberry.android.ui.theme.LocalMeloberryColors
 

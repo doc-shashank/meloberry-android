@@ -46,18 +46,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.meloberry.android.data.pkg.ArticleBlockPackageDto
-import com.meloberry.android.data.pkg.DiagramHotspotPayload
-import com.meloberry.android.data.pkg.SpecPayloadParser
+import com.meloberry.android.data.model.ArticleBlockPackageDto
+import com.meloberry.android.data.model.DiagramHotspotPayload
+import com.meloberry.android.data.model.SpecPayloadParser
+import com.meloberry.android.domain.logic.DiagramCoordinateMapper
 import com.meloberry.android.ui.richtext.MeloberryMarkdownText
-import com.meloberry.android.ui.specs.tier1.resolveLocalAssetFile
+import com.meloberry.android.ui.specs.tier1.lookupResolvedAssetFile
 import com.meloberry.android.ui.theme.LocalMeloberryColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DiagramExploreBlockView(
     block: ArticleBlockPackageDto,
-    assetsRootPath: String,
+    resolvedAssetPaths: Map<String, String>,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalMeloberryColors.current
@@ -76,8 +77,8 @@ fun DiagramExploreBlockView(
             return@Card
         }
 
-        val file = remember(assetsRootPath, payload.imagePath) {
-            resolveLocalAssetFile(assetsRootPath, payload.imagePath)
+        val file = remember(resolvedAssetPaths, payload.imagePath) {
+            lookupResolvedAssetFile(resolvedAssetPaths, payload.imagePath)
         }
         var imgNaturalW by remember(block.id) { mutableFloatStateOf(1000f) }
         var imgNaturalH by remember(block.id) { mutableFloatStateOf(700f) }

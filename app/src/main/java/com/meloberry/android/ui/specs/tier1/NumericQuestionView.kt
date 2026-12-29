@@ -22,10 +22,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.meloberry.android.data.pkg.QuestionPackageDto
-import com.meloberry.android.data.pkg.SpecPayloadParser
-import com.meloberry.android.ui.player.PlayableSlide
-import com.meloberry.android.ui.player.SlideTelemetryRecord
+import com.meloberry.android.data.model.QuestionPackageDto
+import com.meloberry.android.data.model.SpecPayloadParser
+import com.meloberry.android.domain.logic.NumericEvaluation
+import com.meloberry.android.domain.logic.NumericEvaluator
+import com.meloberry.android.domain.model.PlayableSlide
+import com.meloberry.android.domain.model.SlideTelemetryRecord
 import com.meloberry.android.ui.richtext.MeloberryMarkdownText
 import com.meloberry.android.ui.theme.LocalMeloberryColors
 
@@ -33,7 +35,7 @@ import com.meloberry.android.ui.theme.LocalMeloberryColors
 fun NumericQuestionView(
     slide: PlayableSlide.QuestionSlide,
     question: QuestionPackageDto,
-    assetsRootPath: String,
+    resolvedAssetPaths: Map<String, String>,
     onRecordOutcome: (SlideTelemetryRecord) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -61,7 +63,7 @@ fun NumericQuestionView(
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             QuestionKindBadge("Numeric")
             MeloberryMarkdownText(markdown = payload.prompt.ifBlank { question.promptText.orEmpty() })
-            QuestionPromptImage(assetsRootPath, payload.imagePath ?: question.promptImagePath)
+            QuestionPromptImage(resolvedAssetPaths, payload.imagePath ?: question.promptImagePath)
 
             OutlinedTextField(
                 value = rawInput,

@@ -2,63 +2,57 @@ package com.meloberry.android.ui.sync
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.meloberry.android.data.db.PackageSource
-import com.meloberry.android.data.db.PairedDesktopEntity
-import com.meloberry.android.data.pkg.PackageRepository
-import com.meloberry.android.data.sync.DiscoveredDesktop
-import com.meloberry.android.data.sync.LanCatalogSessionDto
-import com.meloberry.android.data.sync.LanSyncRepository
-import com.meloberry.android.data.sync.PairingQrData
-import com.meloberry.android.data.sync.PairingUriParser
+import com.meloberry.android.domain.logic.PairingUriParser
+import com.meloberry.android.domain.model.DiscoveredDesktop
+import com.meloberry.android.domain.model.PackageOrigin
+import com.meloberry.android.domain.model.PairedDesktop
+import com.meloberry.android.domain.model.PairingQrData
+import com.meloberry.android.domain.model.RemoteCatalogSession
+import com.meloberry.android.domain.model.SyncOutcome
+import com.meloberry.android.domain.repository.LanSyncRepository
+import com.meloberry.android.domain.repository.PackageRepository
+import com.meloberry.android.domain.usecase.PairAndSyncDesktopUseCase
+import com.meloberry.android.ui.common.UserMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-data class SyncUiState(
-    val pairedDesktop: PairedDesktopEntity? = null,
-    val pendingTelemetryCount: Int = 0,
-    val discoveredDesktops: List<DiscoveredDesktop> = emptyList(),
-    val remoteCatalog: List<LanCatalogSessionDto> = emptyList(),
-    val pinnedSessionIds: Set<String> = emptySet(),
-    val isDeviceRevoked: Boolean = false,
-    val isBusy: Boolean = false,
-    val statusMessage: String? = null,
-    val errorMessage: String? = null
-)
-
 @HiltViewModel
 class SyncViewModel @Inject constructor(
-    private val syncRepository: LanSyncRepository,
-    private val packageRepository: PackageRepository
+    private val lanSyncRepository: LanSyncRepository,
+    packageRepository: PackageRepository,
+    private val pairAndSyncDesktopUseCase: PairAndSyncDesktopUseCase
 ) : ViewModel() {
 
     private val isBusy = MutableStateFlow(false)
-    private val statusMessage = MutableStateFlow<String?>(null)
-    private val errorMessage = MutableStateFlow<String?>(null)
+    private val userMessages = MutableStateFlow<List<UserMessage>>(emptyList())
 
     private val coreData = combine(
-        syncRepository.observePairedDesktop(),
-        syncRepository.observePendingTelemetryCount(),
-        syncRepository.discoveredDesktops,
-        syncRepository.remoteCatalog,
+        lanSyncRepository.observePairedDesktop(),
+        lanSyncRepository.observePendingTelemetryCount(),
+        lanSyncRepository.discoveredDesktops,
+        lanSyncRepository.remoteCatalog,
         packageRepository.observePackages()
     ) { paired, pendingCount, discovered, catalog, packages ->
-        val pinnedIds = packages.filter { it.source == PackageSource.LAN_PINNED }.map { it.packageId }.toSet()
+        val pinnedIds = packages
+            .filter { it.origin == PackageOrigin.LAN_PINNED }
+            .map { it.packageId }
+            .toSet()
         CoreSyncSnapshot(paired, pendingCount, discovered, catalog, pinnedIds)
     }
 
     val uiState: StateFlow<SyncUiState> = combine(
         coreData,
-        syncRepository.isDeviceRevoked,
+        lanSyncRepository.isDeviceRevoked,
         isBusy,
-        statusMessage,
-        errorMessage
-    ) { core, revoked, busy, status, err ->
+        userMessages
+    ) { core, revoked, busy, messages ->
         SyncUiState(
             pairedDesktop = core.paired,
             pendingTelemetryCount = core.pendingCount,
@@ -67,51 +61,59 @@ class SyncViewModel @Inject constructor(
             pinnedSessionIds = core.pinnedIds,
             isDeviceRevoked = revoked,
             isBusy = busy,
-            statusMessage = status,
-            errorMessage = err
+            userMessages = messages
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SyncUiState())
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = SyncUiState()
+    )
 
-    fun startDiscovery() = syncRepository.startMdnsDiscovery()
-    fun stopDiscovery() = syncRepository.stopMdnsDiscovery()
+    fun startDiscovery() = lanSyncRepository.startMdnsDiscovery()
+    fun stopDiscovery() = lanSyncRepository.stopMdnsDiscovery()
 
-    fun syncIfPairedOnLaunch() {
-        viewModelScope.launch {
-            syncRepository.syncIfPaired()
-        }
-    }
-
-    fun clearMessages() {
-        statusMessage.value = null
-        errorMessage.value = null
+    fun onMessageShown(messageId: Long) {
+        userMessages.update { list -> list.filterNot { it.id == messageId } }
     }
 
     fun pairWithLink(rawUri: String, deviceName: String = "") {
         val parsed = PairingUriParser.parse(rawUri)
         if (parsed == null) {
-            errorMessage.value = "Invalid pairing link. Copy the full meloberry://pair?... link from Meloberry Studio."
+            enqueueMessage(
+                UserMessage.error(
+                    "Invalid pairing link. Copy the full meloberry://pair?... link from Meloberry Studio."
+                )
+            )
             return
         }
         pairWithQr(parsed, deviceName)
     }
 
     fun pairWithQr(qrData: PairingQrData, deviceName: String = "") {
+        if (isBusy.value) return
         viewModelScope.launch {
             isBusy.value = true
-            errorMessage.value = null
-            statusMessage.value = null
-            val res = syncRepository.pairWithDesktop(qrData, deviceName)
-            res.onSuccess { paired ->
-                val syncOutcome = syncRepository.syncNow()
-                if (syncOutcome.ok) {
-                    statusMessage.value = "Paired with ${paired.serverName} · ${syncOutcome.message}"
-                } else {
-                    statusMessage.value = "Paired with ${paired.serverName}."
-                    errorMessage.value = syncOutcome.message
+            pairAndSyncDesktopUseCase(qrData, deviceName.takeIf { it.isNotBlank() })
+                .onSuccess { result ->
+                    when (val outcome = result.syncOutcome) {
+                        is SyncOutcome.Success -> enqueueMessage(
+                            UserMessage.info(
+                                "Paired with ${result.pairedDesktop.serverName} · ${formatSyncSummary(outcome)}"
+                            )
+                        )
+                        is SyncOutcome.NotPaired -> enqueueMessage(
+                            UserMessage.info("Paired with ${result.pairedDesktop.serverName}.")
+                        )
+                        is SyncOutcome.Revoked -> enqueueMessage(UserMessage.error(outcome.message))
+                        is SyncOutcome.OfflineOrFailed -> {
+                            enqueueMessage(UserMessage.info("Paired with ${result.pairedDesktop.serverName}."))
+                            enqueueMessage(UserMessage.error(outcome.message))
+                        }
+                    }
                 }
-            }.onFailure { err ->
-                errorMessage.value = err.message ?: "Pairing failed."
-            }
+                .onFailure { err ->
+                    enqueueMessage(UserMessage.error(err.message ?: "Pairing failed."))
+                }
             isBusy.value = false
         }
     }
@@ -120,47 +122,60 @@ class SyncViewModel @Inject constructor(
         if (isBusy.value) return
         viewModelScope.launch {
             isBusy.value = true
-            errorMessage.value = null
-            val outcome = syncRepository.syncNow()
-            if (outcome.ok) statusMessage.value = outcome.message else errorMessage.value = outcome.message
+            when (val outcome = lanSyncRepository.syncNow()) {
+                is SyncOutcome.Success -> enqueueMessage(UserMessage.info(formatSyncSummary(outcome)))
+                is SyncOutcome.NotPaired -> enqueueMessage(UserMessage.error("No Desktop paired yet."))
+                is SyncOutcome.Revoked -> enqueueMessage(UserMessage.error(outcome.message))
+                is SyncOutcome.OfflineOrFailed -> enqueueMessage(UserMessage.error(outcome.message))
+            }
             isBusy.value = false
         }
     }
 
     fun unpair() {
         viewModelScope.launch {
-            syncRepository.unpairDesktop()
-            statusMessage.value = "Unpaired Desktop Studio."
+            lanSyncRepository.unpairDesktop()
+            enqueueMessage(UserMessage.info("Unpaired Desktop Studio."))
         }
     }
 
-    fun togglePin(session: LanCatalogSessionDto, isCurrentlyPinned: Boolean) {
+    fun togglePin(session: RemoteCatalogSession, isCurrentlyPinned: Boolean) {
+        if (isBusy.value) return
         viewModelScope.launch {
             isBusy.value = true
             if (isCurrentlyPinned) {
-                syncRepository.unpinSession(session.sessionId)
-                statusMessage.value = "Removed \"${session.name}\" from pinned library."
+                lanSyncRepository.unpinSession(session.sessionId)
+                enqueueMessage(UserMessage.info("Removed \"${session.name}\" from pinned library."))
             } else {
-                syncRepository.pinSession(session).onSuccess {
-                    statusMessage.value = "Pinned \"${session.name}\" for offline study."
-                }.onFailure { err ->
-                    errorMessage.value = err.message ?: "Download failed."
-                }
+                lanSyncRepository.pinSession(session)
+                    .onSuccess {
+                        enqueueMessage(UserMessage.info("Pinned \"${session.name}\" for offline study."))
+                    }
+                    .onFailure { err ->
+                        enqueueMessage(UserMessage.error(err.message ?: "Download failed."))
+                    }
             }
             isBusy.value = false
         }
     }
 
     override fun onCleared() {
-        syncRepository.stopMdnsDiscovery()
+        lanSyncRepository.stopMdnsDiscovery()
         super.onCleared()
     }
 
+    private fun enqueueMessage(message: UserMessage) {
+        userMessages.update { it + message }
+    }
+
+    private fun formatSyncSummary(outcome: SyncOutcome.Success): String =
+        "Synced · ${outcome.telemetryUploaded} report(s), ${outcome.refreshedPinnedSessions} updated, ${outcome.examsSynced} exam change(s)."
+
     private data class CoreSyncSnapshot(
-        val paired: PairedDesktopEntity?,
+        val paired: PairedDesktop?,
         val pendingCount: Int,
         val discovered: List<DiscoveredDesktop>,
-        val catalog: List<LanCatalogSessionDto>,
+        val catalog: List<RemoteCatalogSession>,
         val pinnedIds: Set<String>
     )
 }

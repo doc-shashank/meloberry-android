@@ -24,8 +24,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.meloberry.android.data.pkg.ArticleLinkCardDto
-import com.meloberry.android.ui.player.PlayableSlide
+import com.meloberry.android.data.model.ArticleLinkCardDto
+import com.meloberry.android.domain.logic.LinkTargetResolver
+import com.meloberry.android.domain.model.PlayableSlide
 import com.meloberry.android.ui.richtext.MeloberryMarkdownText
 import com.meloberry.android.ui.theme.LocalMeloberryColors
 

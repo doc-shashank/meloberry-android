@@ -23,10 +23,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.meloberry.android.data.pkg.QuestionPackageDto
-import com.meloberry.android.data.pkg.SpecPayloadParser
-import com.meloberry.android.ui.player.PlayableSlide
-import com.meloberry.android.ui.player.SlideTelemetryRecord
+import com.meloberry.android.data.model.QuestionPackageDto
+import com.meloberry.android.data.model.SpecPayloadParser
+import com.meloberry.android.domain.logic.SpotErrorEvaluation
+import com.meloberry.android.domain.logic.SpotErrorEvaluator
+import com.meloberry.android.domain.model.PlayableSlide
+import com.meloberry.android.domain.model.SlideTelemetryRecord
 import com.meloberry.android.ui.richtext.MeloberryMarkdownText
 import com.meloberry.android.ui.theme.LocalMeloberryColors
 
@@ -35,7 +37,7 @@ import com.meloberry.android.ui.theme.LocalMeloberryColors
 fun SpotErrorQuestionView(
     slide: PlayableSlide.QuestionSlide,
     question: QuestionPackageDto,
-    assetsRootPath: String,
+    resolvedAssetPaths: Map<String, String>,
     onRecordOutcome: (SlideTelemetryRecord) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -65,7 +67,7 @@ fun SpotErrorQuestionView(
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             QuestionKindBadge("Spot the Error")
             MeloberryMarkdownText(markdown = payload.text)
-            QuestionPromptImage(assetsRootPath, payload.imagePath ?: question.promptImagePath)
+            QuestionPromptImage(resolvedAssetPaths, payload.imagePath ?: question.promptImagePath)
 
             Text(
                 "Tap the erroneous phrase below${if (payload.allowNoError) " or choose No Error" else ""}:",

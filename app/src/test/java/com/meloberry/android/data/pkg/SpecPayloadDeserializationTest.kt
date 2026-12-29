@@ -1,5 +1,6 @@
 package com.meloberry.android.data.pkg
 
+import com.meloberry.android.data.model.SpecPayloadParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

@@ -15,14 +15,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-
-enum class MeloberryThemeMode(val displayName: String) {
-    Berry("Berry"),
-    Light("Light"),
-    Dark("Dark"),
-    Paper("Paper"),
-    FollowSystem("Follow System")
-}
+import com.meloberry.android.domain.model.ThemeMode
 
 @Immutable
 data class MeloberryColorTokens(
@@ -109,13 +102,13 @@ private val PaperTokens = MeloberryColorTokens(
     isDark = false
 )
 
-fun meloberryColorTokensFor(mode: MeloberryThemeMode, systemDark: Boolean): MeloberryColorTokens =
+fun meloberryColorTokensFor(mode: ThemeMode, systemDark: Boolean): MeloberryColorTokens =
     when (mode) {
-        MeloberryThemeMode.Berry -> BerryTokens
-        MeloberryThemeMode.Light -> LightTokens
-        MeloberryThemeMode.Dark -> DarkTokens
-        MeloberryThemeMode.Paper -> PaperTokens
-        MeloberryThemeMode.FollowSystem -> if (systemDark) DarkTokens else LightTokens
+        ThemeMode.Berry -> BerryTokens
+        ThemeMode.Light -> LightTokens
+        ThemeMode.Dark -> DarkTokens
+        ThemeMode.Paper -> PaperTokens
+        ThemeMode.FollowSystem -> if (systemDark) DarkTokens else LightTokens
     }
 
 val LocalMeloberryColors = staticCompositionLocalOf { BerryTokens }
@@ -206,7 +199,7 @@ private val MeloberryTypography = Typography(
 
 @Composable
 fun MeloberryTheme(
-    mode: MeloberryThemeMode = MeloberryThemeMode.Berry,
+    mode: ThemeMode = ThemeMode.Berry,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()

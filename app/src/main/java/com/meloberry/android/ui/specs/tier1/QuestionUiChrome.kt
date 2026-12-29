@@ -31,11 +31,21 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.meloberry.android.data.pkg.QuestionPackageDto
-import com.meloberry.android.ui.player.PlayableSlide
-import com.meloberry.android.ui.player.SlideTelemetryRecord
+import com.meloberry.android.data.model.QuestionPackageDto
+import com.meloberry.android.domain.model.PlayableSlide
+import com.meloberry.android.domain.model.SlideTelemetryRecord
 import com.meloberry.android.ui.richtext.MeloberryMarkdownText
 import com.meloberry.android.ui.theme.LocalMeloberryColors
+import java.io.File
+
+internal fun lookupResolvedAssetFile(
+    resolvedAssetPaths: Map<String, String>,
+    rawPath: String?
+): File? {
+    if (rawPath.isNullOrBlank()) return null
+    val resolved = resolvedAssetPaths[rawPath] ?: resolvedAssetPaths[rawPath.trim()] ?: return null
+    return File(resolved)
+}
 
 internal fun baseTelemetryRecord(
     slide: PlayableSlide.QuestionSlide,
@@ -69,8 +79,8 @@ internal fun QuestionKindBadge(label: String) {
 }
 
 @Composable
-internal fun QuestionPromptImage(assetsRootPath: String, imagePath: String?) {
-    val file = remember(assetsRootPath, imagePath) { resolveLocalAssetFile(assetsRootPath, imagePath) }
+internal fun QuestionPromptImage(resolvedAssetPaths: Map<String, String>, imagePath: String?) {
+    val file = remember(resolvedAssetPaths, imagePath) { lookupResolvedAssetFile(resolvedAssetPaths, imagePath) }
     var lightbox by remember { mutableStateOf(false) }
     if (file != null) {
         AsyncImage(

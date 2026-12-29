@@ -26,8 +26,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.meloberry.android.data.pkg.ArticleBlockPackageDto
-import com.meloberry.android.data.pkg.SpecPayloadParser
+import com.meloberry.android.data.model.ArticleBlockPackageDto
+import com.meloberry.android.data.model.SpecPayloadParser
 import com.meloberry.android.ui.richtext.MeloberryMarkdownText
 import com.meloberry.android.ui.theme.LocalMeloberryColors
 
