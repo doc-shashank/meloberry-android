@@ -1,9 +1,25 @@
 .gradle/
+.kotlin/
 build/
 **/build/
+dist/
 local.properties
 .idea/
 *.iml
 .DS_Store
 captures/
 .cxx/
+
+# Signing keys, secrets & local environment
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.key
+*.pem
+.env
+.env.*
+
+# Built packages
+*.apk
+*.aab

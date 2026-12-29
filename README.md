@@ -61,6 +61,19 @@ The built debug APK will be generated at `app/build/outputs/apk/debug/app-debug.
 
 ---
 
+## Documentation Index
+
+| Guide | Audience | Contents |
+| :--- | :--- | :--- |
+| [docs/README.md](docs/README.md) | Everyone | Documentation hub linking all Android architecture, UI/spec, sync, and build guides |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Contributors & Coding Agents | Clean Architecture, layer dependency matrix, Room SSOT, Hilt DI, UDF ViewModels, security & `ArchitectureRulesTest` |
+| [docs/UI_AND_SPECS.md](docs/UI_AND_SPECS.md) | Contributors & Designers | Compose navigation, adaptive layouts, 4 themes, native Markdown/TeX renderer & all 18 content specs |
+| [docs/SYNC_AND_PACKAGES.md](docs/SYNC_AND_PACKAGES.md) | Contributors & Integrators | `.mbypkg` v0 hardened importer, TLS-pinned LAN Sync `/api/lan/*`, mDNS, QR pairing & `SessionAnalysisReport` v1.0 |
+| [docs/BUILD_AND_RELEASE.md](docs/BUILD_AND_RELEASE.md) | Maintainers | Gradle tasks, external `../scripts/` toolchain, R8 release builds, APK staging & fast delta deploy |
+| [AGENTS.md](AGENTS.md) | Coding Agents | Android companion directives, architecture invariants, and verification commands |
+
+---
+
 ## Copyright & License
 
 Copyright (C) 2026-27 **Shashank Agrahari (doc-quartz)**

@@ -1,0 +1,104 @@
+name: Auto-Tag
+
+on:
+  workflow_run:
+    workflows:
+      - CI
+    types:
+      - completed
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-tag-main
+  cancel-in-progress: false
+
+jobs:
+  tag-on-version-increase:
+    name: Tag on SemVer Increase
+    runs-on: ubuntu-latest
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success'
+    steps:
+      - name: Checkout verified commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+
+      - name: Check for SemVer increase
+        id: check
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+          import sys
+
+          with open("app/build.gradle.kts", encoding="utf-8") as fh:
+              gradle_text = fh.read()
+
+          name_match = re.search(r'(?m)^\s*versionName\s*=\s*"([^"]+)"', gradle_text)
+          code_match = re.search(r'(?m)^\s*versionCode\s*=\s*(\d+)', gradle_text)
+
+          version_name = name_match.group(1).strip() if name_match else None
+          version_code = int(code_match.group(1)) if code_match else None
+
+          semver_re = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+          match = semver_re.match(version_name or "")
+          if not match or version_code is None or version_code < 1:
+              print(
+                  f"Invalid version metadata in app/build.gradle.kts: versionName={version_name!r}, versionCode={version_code!r}",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          current_tuple = tuple(int(g) for g in match.groups())
+          target_tag = f"v{version_name}"
+
+          existing_tags = subprocess.check_output(
+              ["git", "tag", "-l", "v*"], text=True
+          ).splitlines()
+
+          tag_re = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+          release_tuples = []
+          for t in existing_tags:
+              m = tag_re.match(t.strip())
+              if m:
+                  release_tuples.append(tuple(int(g) for g in m.groups()))
+
+          highest = max(release_tuples) if release_tuples else None
+          should_tag = False
+
+          if target_tag in existing_tags:
+              print(f"Tag {target_tag} already exists; skipping.")
+          elif highest is not None and current_tuple <= highest:
+              highest_str = ".".join(str(x) for x in highest)
+              print(f"Current version v{version_name} <= highest tag v{highest_str}; skipping.")
+          else:
+              highest_str = ".".join(str(x) for x in highest) if highest else "none"
+              print(
+                  f"Version increased ({highest_str} -> v{version_name}, code {version_code}); will create tag {target_tag}."
+              )
+              should_tag = True
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"should_tag={'true' if should_tag else 'false'}\n")
+              fh.write(f"tag={target_tag}\n")
+          PY
+
+      - name: Create and push annotated tag
+        if: steps.check.outputs.should_tag == 'true'
+        env:
+          TAG: ${{ steps.check.outputs.tag }}
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "Release $TAG"
+          git push origin "$TAG"

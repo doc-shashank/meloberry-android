@@ -35,8 +35,11 @@
 
 ```text
 Project-Andorid/
+├── .github/
+│   └── workflows/                           # GitHub Actions CI (hygiene + JDK 21/Gradle 8.13 verify) & CI-gated vX.Y.Z auto-tagger
 ├── AGENTS.md                                # Android architecture, permanent invariants & agent directives (this file)
 ├── README.md                                # Companion overview, features & build quick start
+├── docs/                                    # Architecture, UI/Specs, Sync/Packages & Build/Release documentation hub
 ├── settings.gradle.kts                      # Single-module Gradle settings (:app)
 ├── build.gradle.kts                         # Root plugin declarations (AGP, Kotlin, Compose, Serialization, KSP, Hilt)
 ├── gradle.properties                        # JVM & AndroidX build flags
@@ -122,6 +125,12 @@ gradle :app:assembleDebug
 gradle :app:assembleRelease
 ```
 
+Or drive the full verification, APK staging, ADB install/run, version bump, and cleanup workflows from the sibling `../scripts/` workspace REPL:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/master_script.ps1 a verify
+```
+
 ---
 
 ## Versioning Policy (Single SemVer Track: `MAJOR.MINOR.PATCH`)
@@ -133,4 +142,4 @@ Meloberry Android tracks releases in `app/build.gradle.kts` (`versionName` and m
 | `app/build.gradle.kts` | Breaking `.mbypkg` or LAN Sync wire-protocol bump, major UX redesign, or minSdk raise | New interactive content spec, offline analytics/sync capability, adaptive layout, or theme | Bug fix in importer, evaluator, TeX/Markdown renderer, LAN sync client, or Compose UI polish |
 
 **Release Strategy:**
-- Tag Android companion releases independently (`android-vX.Y.Z`) or alongside Desktop releases when wire contracts advance together. Every release must pass `testDebugUnitTest`, `lintDebug`, and R8-enabled `assembleRelease`.
+- Tag Android companion releases as `vX.Y.Z` (created automatically by `.github/workflows/auto-tag.yml` after `CI` passes on `main` whenever `versionName` increases). Every release must pass `testDebugUnitTest`, `lintDebug`, and R8-enabled `assembleRelease`.
