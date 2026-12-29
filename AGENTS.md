@@ -27,7 +27,7 @@
    - **Local storage SSOT**: Room `meloberry_android.db` (packages, sessions, progress, pending telemetry outbox, paired desktop, cached dashboard, offline exam target mutations), DataStore `meloberry_preferences` (theme mode), internal storage `filesDir/packages/`, and shareable reports in `cacheDir/reports/` via `FileProvider`.
    - **Zero warnings & R8 release readiness**: `app/build.gradle.kts` enforces `kotlinOptions { allWarningsAsErrors = true }` and Release R8 (`isMinifyEnabled = true`, `isShrinkResources = true`) with `app/proguard-rules.pro`. Never disable warnings globally or weaken existing unit/architecture tests.
    - **Security invariants**: Preserve ZIP-slip path confinement, 1,000-entry / 50 MB per-entry / 250 MB total archive limits, UTF-8 BOM stripping, constant-time SHA-256 verification against `manifest.integrity` (rejecting unsigned stray files), Android Keystore AES-256-GCM bearer token encryption (`TokenCipher`), leaf certificate SHA-256 TLS pinning (`PinnedTlsCertificateVerifier`), `android:allowBackup="false"`, and `usesCleartextTraffic="false"`.
-   - **Scoped changes & verification**: Run `gradle :app:testDebugUnitTest`, `gradle :app:lintDebug`, `gradle :app:assembleDebug`, and `gradle :app:assembleRelease` with 0 warnings and 0 failures before finishing.
+   - **Scoped changes & verification**: Run `gradle :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest`, `gradle :app:lintDirectDebug :app:lintPlayDebug`, `gradle :app:assembleDirectDebug :app:assembleDirectRelease`, and `gradle :app:bundlePlayRelease` (or `../scripts/master_script.ps1 a verify`) with 0 warnings and 0 failures before finishing.
 
 ---
 
@@ -112,17 +112,17 @@ Project-Andorid/
 Run from `Project-Andorid/`:
 
 ```powershell
-# 1. Run all JVM unit tests and ArchitectureRulesTest (0 failures, 0 warnings)
-gradle :app:testDebugUnitTest
+# 1. Run all JVM unit tests and ArchitectureRulesTest across both flavors (0 failures, 0 warnings)
+gradle :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest
 
-# 2. Run Android Lint
-gradle :app:lintDebug
+# 2. Run Android Lint across both flavors
+gradle :app:lintDirectDebug :app:lintPlayDebug
 
-# 3. Build Debug APK
-gradle :app:assembleDebug
+# 3. Build Direct Debug & R8-minified Release APKs
+gradle :app:assembleDirectDebug :app:assembleDirectRelease
 
-# 4. Build R8-minified Release APK (verifies ProGuard/R8 rules)
-gradle :app:assembleRelease
+# 4. Build R8-minified Play Release App Bundle (.aab)
+gradle :app:bundlePlayRelease
 ```
 
 Or drive the full verification, APK staging, ADB install/run, version bump, and cleanup workflows from the sibling `../scripts/` workspace REPL:

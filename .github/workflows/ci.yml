@@ -131,21 +131,21 @@ jobs:
           gradle-version: "8.13"
 
       - name: Run unit & architecture tests
-        run: gradle :app:testDebugUnitTest --no-daemon
+        run: gradle :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest --no-daemon
 
       - name: Run Android Lint
-        run: gradle :app:lintDebug --no-daemon
+        run: gradle :app:lintDirectDebug :app:lintPlayDebug --no-daemon
 
-      - name: Assemble Debug APK
-        run: gradle :app:assembleDebug --no-daemon
+      - name: Assemble Direct Debug & Release APKs (R8)
+        run: gradle :app:assembleDirectDebug :app:assembleDirectRelease --no-daemon
 
-      - name: Assemble Release APK (R8)
-        run: gradle :app:assembleRelease --no-daemon
+      - name: Bundle Play Release AAB (R8)
+        run: gradle :app:bundlePlayRelease --no-daemon
 
       - name: Upload Lint report on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: android-lint-report
-          path: app/build/reports/lint-results-debug.html
+          path: app/build/reports/lint-results-*.html
           if-no-files-found: ignore
