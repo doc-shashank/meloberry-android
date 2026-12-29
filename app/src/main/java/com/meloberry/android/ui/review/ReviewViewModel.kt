@@ -100,8 +100,12 @@ class ReviewViewModel @Inject constructor(
     fun upsertExamTarget(workspaceId: String, examName: String, targetDateUtc: String, dailyCap: Int) {
         viewModelScope.launch {
             syncRepository.upsertExamTarget(workspaceId, examName, targetDateUtc, dailyCap)
-                .onSuccess { pushed ->
-                    statusMessage.value = if (pushed) "Exam target saved & synced." else "Saved offline — will sync when connected to Desktop."
+                .onSuccess { outcome ->
+                    when {
+                        outcome.rejectedMessage != null -> errorMessage.value = outcome.rejectedMessage
+                        outcome.pushed -> statusMessage.value = "Exam target saved & synced."
+                        else -> statusMessage.value = "Saved offline — will sync when connected to Desktop."
+                    }
                 }
                 .onFailure { err ->
                     errorMessage.value = err.message ?: "Failed to save exam target."
@@ -112,8 +116,12 @@ class ReviewViewModel @Inject constructor(
     fun deleteExamTarget(workspaceId: String) {
         viewModelScope.launch {
             syncRepository.deleteExamTarget(workspaceId)
-                .onSuccess { pushed ->
-                    statusMessage.value = if (pushed) "Exam target deleted." else "Deletion queued — will sync when connected."
+                .onSuccess { outcome ->
+                    when {
+                        outcome.rejectedMessage != null -> errorMessage.value = outcome.rejectedMessage
+                        outcome.pushed -> statusMessage.value = "Exam target deleted."
+                        else -> statusMessage.value = "Deletion queued — will sync when connected."
+                    }
                 }
                 .onFailure { err ->
                     errorMessage.value = err.message ?: "Failed to delete exam target."

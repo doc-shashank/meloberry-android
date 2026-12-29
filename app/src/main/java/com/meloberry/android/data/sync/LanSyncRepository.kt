@@ -7,6 +7,7 @@ import com.meloberry.android.data.db.LibraryDao
 import com.meloberry.android.data.db.PackageSource
 import com.meloberry.android.data.db.PairedDesktopEntity
 import com.meloberry.android.data.db.PendingExamMutationEntity
+import com.meloberry.android.data.db.PendingTelemetryEntity
 import com.meloberry.android.data.db.SessionEntity
 import com.meloberry.android.data.db.SyncDao
 import com.meloberry.android.data.db.TelemetryDao
@@ -25,6 +26,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -39,8 +46,60 @@ data class SyncOutcome(
     val message: String,
     val telemetryUploaded: Int = 0,
     val sessionsRefreshed: Int = 0,
-    val examMutationsFlushed: Int = 0
+    val examMutationsFlushed: Int = 0,
+    val isUnauthorized: Boolean = false,
+    val droppedInvalidMutations: Int = 0
 )
+
+data class ExamMutationOutcome(
+    val pushed: Boolean,
+    val rejectedMessage: String? = null,
+    val isUnauthorized: Boolean = false
+)
+
+sealed class ExamMutationPushResult {
+    data object Success : ExamMutationPushResult()
+    data object Unauthorized401 : ExamMutationPushResult()
+    data class RejectedClientError(val code: Int, val message: String) : ExamMutationPushResult()
+    data class TransientFailure(val message: String) : ExamMutationPushResult()
+}
+
+internal fun extractServerErrorMessage(rawBody: String): String {
+    val trimmed = rawBody.trim()
+    if (trimmed.isEmpty()) return ""
+    val parsed = runCatching { Json.parseToJsonElement(trimmed) }.getOrNull() as? JsonObject
+    if (parsed != null) {
+        val errField = parsed["error"]
+        when (errField) {
+            is JsonPrimitive -> errField.contentOrNull?.takeIf { it.isNotBlank() }?.let { return it }
+            is JsonObject -> errField["message"]?.let { msg ->
+                (msg as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let { return it }
+            }
+            else -> Unit
+        }
+        (parsed["message"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let { return it }
+    }
+    return trimmed.take(200)
+}
+
+fun classifyExamMutationHttpResponse(code: Int, body: String): ExamMutationPushResult = when {
+    code in 200..299 -> ExamMutationPushResult.Success
+    code == 401 -> ExamMutationPushResult.Unauthorized401
+    code == 429 || code >= 500 -> {
+        val detail = extractServerErrorMessage(body)
+        ExamMutationPushResult.TransientFailure(if (detail.isNotBlank()) "HTTP $code: $detail" else "HTTP $code")
+    }
+    code in 400..499 -> {
+        val detail = extractServerErrorMessage(body)
+        ExamMutationPushResult.RejectedClientError(
+            code = code,
+            message = detail.ifBlank { "Exam target rejected by Desktop (HTTP $code)." }
+        )
+    }
+    else -> ExamMutationPushResult.TransientFailure("HTTP $code")
+}
+
+private class LanUnauthorizedException(message: String) : IllegalStateException(message)
 
 @Singleton
 class LanSyncRepository @Inject constructor(
@@ -52,12 +111,20 @@ class LanSyncRepository @Inject constructor(
     private val tokenCipher: TokenCipher,
     private val mdnsDiscovery: MdnsDesktopDiscovery
 ) {
+    companion object {
+        const val DEVICE_REVOKED_MESSAGE =
+            "This device was revoked in Meloberry Studio. Tap Re-pair to reconnect."
+    }
+
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val syncMutex = Mutex()
     private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _remoteCatalog = MutableStateFlow<List<LanCatalogSessionDto>>(emptyList())
     val remoteCatalog: StateFlow<List<LanCatalogSessionDto>> = _remoteCatalog.asStateFlow()
+
+    private val _isDeviceRevoked = MutableStateFlow(false)
+    val isDeviceRevoked: StateFlow<Boolean> = _isDeviceRevoked.asStateFlow()
 
     val discoveredDesktops: StateFlow<List<DiscoveredDesktop>> = mdnsDiscovery.discovered
 
@@ -106,7 +173,8 @@ class LanSyncRepository @Inject constructor(
                 client.newCall(req).execute().use { resp ->
                     val respBody = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) {
-                        error("Pairing failed (HTTP ${resp.code}): $respBody")
+                        val detail = extractServerErrorMessage(respBody).ifBlank { respBody }
+                        error("Pairing failed (HTTP ${resp.code}): $detail")
                     }
                     val parsed = LanSyncJson.decodePairResponse(respBody)
                     val entity = PairedDesktopEntity(
@@ -119,6 +187,7 @@ class LanSyncRepository @Inject constructor(
                         lastSyncedAtUtc = System.currentTimeMillis()
                     )
                     syncDao.upsertPairedDesktop(entity)
+                    _isDeviceRevoked.value = false
                     entity
                 }
             }
@@ -127,6 +196,7 @@ class LanSyncRepository @Inject constructor(
     suspend fun unpairDesktop() {
         syncDao.clearPairedDesktop()
         _remoteCatalog.value = emptyList()
+        _isDeviceRevoked.value = false
     }
 
     suspend fun syncIfPaired(): SyncOutcome? {
@@ -148,65 +218,123 @@ class LanSyncRepository @Inject constructor(
             var telemetryUploaded = 0
             val pendingReports = telemetryDao.getPending()
             if (pendingReports.isNotEmpty()) {
-                val reportsArrayJson = pendingReports.joinToString(",") { it.reportJson }
-                val batchBody = """{"reports":[$reportsArrayJson]}""".toRequestBody(jsonMediaType)
-                val req = Request.Builder().url("$baseUrl/api/lan/telemetry").post(batchBody).build()
-                runCatching {
-                    client.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                        val decoded = LanSyncJson.decodeTelemetryBatch(resp.body?.string().orEmpty())
-                        pendingReports.forEachIndexed { idx, entity ->
-                            val item = decoded.results.getOrNull(idx)
-                            if (item?.error.isNullOrBlank()) {
-                                telemetryDao.updateStatus(entity.reportId, TelemetryStatus.UPLOADED, null)
-                                libraryDao.setPackagePendingSync(entity.workspaceId, pending = false)
-                                telemetryUploaded++
-                            } else {
-                                telemetryDao.updateStatus(entity.reportId, TelemetryStatus.PENDING, item?.error)
+                val validReports = mutableListOf<Pair<PendingTelemetryEntity, JsonElement>>()
+                for (entity in pendingReports) {
+                    val elem = runCatching { Json.parseToJsonElement(entity.reportJson) }.getOrNull()
+                    if (elem != null) {
+                        validReports.add(entity to elem)
+                    } else {
+                        telemetryDao.updateStatus(entity.reportId, TelemetryStatus.PENDING, "Malformed local telemetry JSON.")
+                    }
+                }
+
+                if (validReports.isNotEmpty()) {
+                    val batchPayload = JsonObject(mapOf("reports" to JsonArray(validReports.map { it.second }))).toString()
+                    val batchBody = batchPayload.toRequestBody(jsonMediaType)
+                    val req = Request.Builder().url("$baseUrl/api/lan/telemetry").post(batchBody).build()
+                    val telemetryResult = runCatching {
+                        client.newCall(req).execute().use { resp ->
+                            if (resp.code == 401) throw LanUnauthorizedException(DEVICE_REVOKED_MESSAGE)
+                            val rawBody = resp.body?.string().orEmpty()
+                            if (!resp.isSuccessful) {
+                                val detail = extractServerErrorMessage(rawBody)
+                                error(if (detail.isNotBlank()) "HTTP ${resp.code}: $detail" else "HTTP ${resp.code}")
+                            }
+                            val decoded = LanSyncJson.decodeTelemetryBatch(rawBody)
+                            validReports.forEachIndexed { idx, (entity, _) ->
+                                val item = decoded.results.getOrNull(idx)
+                                if (item?.error.isNullOrBlank()) {
+                                    telemetryDao.updateStatus(entity.reportId, TelemetryStatus.UPLOADED, null)
+                                    libraryDao.setPackagePendingSync(entity.workspaceId, pending = false)
+                                    telemetryUploaded++
+                                } else {
+                                    telemetryDao.updateStatus(entity.reportId, TelemetryStatus.PENDING, item?.error)
+                                }
                             }
                         }
                     }
-                }.onFailure { err ->
-                    pendingReports.forEach { entity ->
-                        telemetryDao.updateStatus(entity.reportId, TelemetryStatus.PENDING, err.message)
+                    telemetryResult.onFailure { err ->
+                        if (err is LanUnauthorizedException) {
+                            return@withContext markRevokedOutcome()
+                        }
+                        validReports.forEach { (entity, _) ->
+                            telemetryDao.updateStatus(entity.reportId, TelemetryStatus.PENDING, err.message)
+                        }
+                        return@withContext SyncOutcome(ok = false, message = "Desktop unreachable: ${err.message}")
                     }
-                    return@withContext SyncOutcome(ok = false, message = "Desktop unreachable: ${err.message}")
                 }
             }
 
             // 2. Flush queued offline exam target mutations.
             var examMutationsFlushed = 0
+            var droppedInvalidMutations = 0
+            val rejectedMutationMessages = mutableListOf<String>()
             val pendingExams = syncDao.getPendingExamMutations()
             for (mutation in pendingExams) {
-                val ok = pushExamMutation(client, baseUrl, mutation)
-                if (ok) {
-                    syncDao.deleteExamMutation(mutation.workspaceId)
-                    examMutationsFlushed++
-                }
-            }
-
-            // 3. Refresh cached analytics dashboard.
-            runCatching {
-                val dashReq = Request.Builder().url("$baseUrl/api/lan/review/dashboard").get().build()
-                client.newCall(dashReq).execute().use { resp ->
-                    if (resp.isSuccessful) {
-                        val raw = resp.body?.string().orEmpty()
-                        if (raw.isNotBlank()) {
-                            syncDao.upsertCachedDashboard(
-                                CachedDashboardEntity(id = 1, jsonPayload = raw, syncedAtUtc = System.currentTimeMillis())
-                            )
-                        }
+                when (val pushRes = pushExamMutation(client, baseUrl, mutation)) {
+                    is ExamMutationPushResult.Success -> {
+                        syncDao.deleteExamMutation(mutation.workspaceId)
+                        examMutationsFlushed++
+                    }
+                    is ExamMutationPushResult.Unauthorized401 -> {
+                        return@withContext markRevokedOutcome(
+                            telemetryUploaded = telemetryUploaded,
+                            examMutationsFlushed = examMutationsFlushed,
+                            droppedInvalidMutations = droppedInvalidMutations
+                        )
+                    }
+                    is ExamMutationPushResult.RejectedClientError -> {
+                        syncDao.deleteExamMutation(mutation.workspaceId)
+                        droppedInvalidMutations++
+                        rejectedMutationMessages.add(pushRes.message)
+                    }
+                    is ExamMutationPushResult.TransientFailure -> {
+                        // Keep queued for next sync retry.
                     }
                 }
             }
 
+            // 3. Refresh cached analytics dashboard.
+            var dashboardError: String? = null
+            val dashRes = runCatching {
+                val dashReq = Request.Builder().url("$baseUrl/api/lan/review/dashboard").get().build()
+                client.newCall(dashReq).execute().use { resp ->
+                    if (resp.code == 401) throw LanUnauthorizedException(DEVICE_REVOKED_MESSAGE)
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        val detail = extractServerErrorMessage(raw)
+                        error(if (detail.isNotBlank()) "Dashboard HTTP ${resp.code}: $detail" else "Dashboard HTTP ${resp.code}")
+                    }
+                    if (raw.isNotBlank()) {
+                        syncDao.upsertCachedDashboard(
+                            CachedDashboardEntity(id = 1, jsonPayload = raw, syncedAtUtc = System.currentTimeMillis())
+                        )
+                    }
+                }
+            }
+            dashRes.onFailure { err ->
+                if (err is LanUnauthorizedException) {
+                    return@withContext markRevokedOutcome(
+                        telemetryUploaded = telemetryUploaded,
+                        examMutationsFlushed = examMutationsFlushed,
+                        droppedInvalidMutations = droppedInvalidMutations
+                    )
+                }
+                dashboardError = err.message ?: "Analytics dashboard sync failed."
+            }
+
             // 4. Refresh catalog & auto-update changed pinned sessions (preserving StudyProgressEntity).
             var sessionsRefreshed = 0
-            runCatching {
+            val catRes = runCatching {
                 val catReq = Request.Builder().url("$baseUrl/api/lan/catalog").get().build()
                 client.newCall(catReq).execute().use { resp ->
-                    if (!resp.isSuccessful) error("Catalog HTTP ${resp.code}")
-                    val catalog = LanSyncJson.decodeCatalog(resp.body?.string().orEmpty())
+                    if (resp.code == 401) throw LanUnauthorizedException(DEVICE_REVOKED_MESSAGE)
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        val detail = extractServerErrorMessage(raw)
+                        error(if (detail.isNotBlank()) "Catalog HTTP ${resp.code}: $detail" else "Catalog HTTP ${resp.code}")
+                    }
+                    val catalog = LanSyncJson.decodeCatalog(raw)
                     _remoteCatalog.value = catalog.sessions
 
                     val pinnedPackages = libraryDao.getPackagesBySource(PackageSource.LAN_PINNED)
@@ -219,16 +347,51 @@ class LanSyncRepository @Inject constructor(
                         if (refreshed != null) sessionsRefreshed++
                     }
                 }
-            }.onFailure { err ->
+            }
+            catRes.onFailure { err ->
+                if (err is LanUnauthorizedException) {
+                    return@withContext markRevokedOutcome(
+                        telemetryUploaded = telemetryUploaded,
+                        sessionsRefreshed = sessionsRefreshed,
+                        examMutationsFlushed = examMutationsFlushed,
+                        droppedInvalidMutations = droppedInvalidMutations
+                    )
+                }
                 return@withContext SyncOutcome(
                     ok = false,
                     message = "Sync partial failure: ${err.message}",
                     telemetryUploaded = telemetryUploaded,
-                    examMutationsFlushed = examMutationsFlushed
+                    sessionsRefreshed = sessionsRefreshed,
+                    examMutationsFlushed = examMutationsFlushed,
+                    droppedInvalidMutations = droppedInvalidMutations
                 )
             }
 
+            _isDeviceRevoked.value = false
             syncDao.upsertPairedDesktop(paired.copy(lastSyncedAtUtc = System.currentTimeMillis()))
+
+            if (dashboardError != null) {
+                return@withContext SyncOutcome(
+                    ok = false,
+                    message = "Partial sync · Analytics refresh failed ($dashboardError).",
+                    telemetryUploaded = telemetryUploaded,
+                    sessionsRefreshed = sessionsRefreshed,
+                    examMutationsFlushed = examMutationsFlushed,
+                    droppedInvalidMutations = droppedInvalidMutations
+                )
+            }
+
+            if (droppedInvalidMutations > 0) {
+                return@withContext SyncOutcome(
+                    ok = false,
+                    message = "Synced, but $droppedInvalidMutations exam target change(s) were rejected: ${rejectedMutationMessages.first()}",
+                    telemetryUploaded = telemetryUploaded,
+                    sessionsRefreshed = sessionsRefreshed,
+                    examMutationsFlushed = examMutationsFlushed,
+                    droppedInvalidMutations = droppedInvalidMutations
+                )
+            }
+
             SyncOutcome(
                 ok = true,
                 message = "Synced · $telemetryUploaded report(s), $sessionsRefreshed updated, $examMutationsFlushed exam change(s).",
@@ -246,6 +409,10 @@ class LanSyncRepository @Inject constructor(
             val client = PinnedTlsOkHttpFactory.createPinnedClient(paired.certFingerprintSha256, token)
             downloadAndImportSession(client, "https://${paired.host}:${paired.port}", session.sessionId, session.contentHashSha256)
                 ?: error("Failed to download or verify session package.")
+        }.onFailure { err ->
+            if (err is LanUnauthorizedException) {
+                _isDeviceRevoked.value = true
+            }
         }
     }
 
@@ -275,8 +442,13 @@ class LanSyncRepository @Inject constructor(
             val tempFile = File(context.cacheDir, "deck_${UUID.randomUUID()}.mbypkg")
             try {
                 client.newCall(req).execute().use { resp ->
+                    if (resp.code == 401) {
+                        _isDeviceRevoked.value = true
+                        throw LanUnauthorizedException(DEVICE_REVOKED_MESSAGE)
+                    }
                     if (!resp.isSuccessful) {
-                        error("Deck request failed (HTTP ${resp.code}): ${resp.body?.string().orEmpty()}")
+                        val detail = extractServerErrorMessage(resp.body?.string().orEmpty())
+                        error("Deck request failed (HTTP ${resp.code}): $detail")
                     }
                     val stream = resp.body?.byteStream() ?: error("Empty deck stream.")
                     tempFile.outputStream().use { out -> stream.copyTo(out) }
@@ -302,7 +474,7 @@ class LanSyncRepository @Inject constructor(
         examName: String,
         targetDateUtc: String,
         dailyCap: Int
-    ): Result<Boolean> = withContext(Dispatchers.IO) {
+    ): Result<ExamMutationOutcome> = withContext(Dispatchers.IO) {
         val mutation = PendingExamMutationEntity(
             workspaceId = workspaceId.trim(),
             action = ExamMutationAction.UPSERT,
@@ -313,21 +485,36 @@ class LanSyncRepository @Inject constructor(
         )
         syncDao.upsertExamMutation(mutation)
 
-        val paired = syncDao.getPairedDesktop() ?: return@withContext Result.success(false)
-        val pushed = runCatching {
+        val paired = syncDao.getPairedDesktop() ?: return@withContext Result.success(ExamMutationOutcome(pushed = false))
+        val pushRes = runCatching {
             val token = tokenCipher.decrypt(paired.bearerTokenCiphertext)
             val client = PinnedTlsOkHttpFactory.createPinnedClient(paired.certFingerprintSha256, token)
             pushExamMutation(client, "https://${paired.host}:${paired.port}", mutation)
-        }.getOrDefault(false)
-
-        if (pushed) {
-            syncDao.deleteExamMutation(mutation.workspaceId)
-            syncNow()
+        }.getOrElse { err ->
+            ExamMutationPushResult.TransientFailure(err.message ?: "Network error")
         }
-        Result.success(pushed)
+
+        when (pushRes) {
+            is ExamMutationPushResult.Success -> {
+                syncDao.deleteExamMutation(mutation.workspaceId)
+                syncNow()
+                Result.success(ExamMutationOutcome(pushed = true))
+            }
+            is ExamMutationPushResult.Unauthorized401 -> {
+                _isDeviceRevoked.value = true
+                Result.success(ExamMutationOutcome(pushed = false, rejectedMessage = DEVICE_REVOKED_MESSAGE, isUnauthorized = true))
+            }
+            is ExamMutationPushResult.RejectedClientError -> {
+                syncDao.deleteExamMutation(mutation.workspaceId)
+                Result.success(ExamMutationOutcome(pushed = false, rejectedMessage = pushRes.message))
+            }
+            is ExamMutationPushResult.TransientFailure -> {
+                Result.success(ExamMutationOutcome(pushed = false))
+            }
+        }
     }
 
-    suspend fun deleteExamTarget(workspaceId: String): Result<Boolean> = withContext(Dispatchers.IO) {
+    suspend fun deleteExamTarget(workspaceId: String): Result<ExamMutationOutcome> = withContext(Dispatchers.IO) {
         val mutation = PendingExamMutationEntity(
             workspaceId = workspaceId.trim(),
             action = ExamMutationAction.DELETE,
@@ -335,21 +522,58 @@ class LanSyncRepository @Inject constructor(
         )
         syncDao.upsertExamMutation(mutation)
 
-        val paired = syncDao.getPairedDesktop() ?: return@withContext Result.success(false)
-        val pushed = runCatching {
+        val paired = syncDao.getPairedDesktop() ?: return@withContext Result.success(ExamMutationOutcome(pushed = false))
+        val pushRes = runCatching {
             val token = tokenCipher.decrypt(paired.bearerTokenCiphertext)
             val client = PinnedTlsOkHttpFactory.createPinnedClient(paired.certFingerprintSha256, token)
             pushExamMutation(client, "https://${paired.host}:${paired.port}", mutation)
-        }.getOrDefault(false)
-
-        if (pushed) {
-            syncDao.deleteExamMutation(mutation.workspaceId)
-            syncNow()
+        }.getOrElse { err ->
+            ExamMutationPushResult.TransientFailure(err.message ?: "Network error")
         }
-        Result.success(pushed)
+
+        when (pushRes) {
+            is ExamMutationPushResult.Success -> {
+                syncDao.deleteExamMutation(mutation.workspaceId)
+                syncNow()
+                Result.success(ExamMutationOutcome(pushed = true))
+            }
+            is ExamMutationPushResult.Unauthorized401 -> {
+                _isDeviceRevoked.value = true
+                Result.success(ExamMutationOutcome(pushed = false, rejectedMessage = DEVICE_REVOKED_MESSAGE, isUnauthorized = true))
+            }
+            is ExamMutationPushResult.RejectedClientError -> {
+                syncDao.deleteExamMutation(mutation.workspaceId)
+                Result.success(ExamMutationOutcome(pushed = false, rejectedMessage = pushRes.message))
+            }
+            is ExamMutationPushResult.TransientFailure -> {
+                Result.success(ExamMutationOutcome(pushed = false))
+            }
+        }
     }
 
-    private fun pushExamMutation(client: okhttp3.OkHttpClient, baseUrl: String, mutation: PendingExamMutationEntity): Boolean {
+    private fun markRevokedOutcome(
+        telemetryUploaded: Int = 0,
+        sessionsRefreshed: Int = 0,
+        examMutationsFlushed: Int = 0,
+        droppedInvalidMutations: Int = 0
+    ): SyncOutcome {
+        _isDeviceRevoked.value = true
+        return SyncOutcome(
+            ok = false,
+            message = DEVICE_REVOKED_MESSAGE,
+            telemetryUploaded = telemetryUploaded,
+            sessionsRefreshed = sessionsRefreshed,
+            examMutationsFlushed = examMutationsFlushed,
+            isUnauthorized = true,
+            droppedInvalidMutations = droppedInvalidMutations
+        )
+    }
+
+    private fun pushExamMutation(
+        client: okhttp3.OkHttpClient,
+        baseUrl: String,
+        mutation: PendingExamMutationEntity
+    ): ExamMutationPushResult {
         val encodedWs = URLEncoder.encode(mutation.workspaceId, Charsets.UTF_8.name()).replace("+", "%20")
         val url = "$baseUrl/api/lan/review/exams/$encodedWs"
         val req = when (mutation.action.uppercase()) {
@@ -364,11 +588,15 @@ class LanSyncRepository @Inject constructor(
                 ).toRequestBody(jsonMediaType)
                 Request.Builder().url(url).put(payload).build()
             }
-            else -> return false
+            else -> return ExamMutationPushResult.RejectedClientError(400, "Unsupported exam target mutation '${mutation.action}'.")
         }
         return runCatching {
-            client.newCall(req).execute().use { it.isSuccessful }
-        }.getOrDefault(false)
+            client.newCall(req).execute().use { resp ->
+                classifyExamMutationHttpResponse(resp.code, resp.body?.string().orEmpty())
+            }
+        }.getOrElse { err ->
+            ExamMutationPushResult.TransientFailure(err.message ?: "Network error")
+        }
     }
 
     private suspend fun downloadAndImportSession(
@@ -382,6 +610,7 @@ class LanSyncRepository @Inject constructor(
         val tempFile = File(context.cacheDir, "pin_${UUID.randomUUID()}.mbypkg")
         return try {
             client.newCall(req).execute().use { resp ->
+                if (resp.code == 401) throw LanUnauthorizedException(DEVICE_REVOKED_MESSAGE)
                 if (!resp.isSuccessful) return null
                 val bodyStream = resp.body?.byteStream() ?: return null
                 tempFile.outputStream().use { out -> bodyStream.copyTo(out) }

@@ -39,16 +39,48 @@ object PinnedTlsCertificateVerifier {
 }
 
 object PinnedTlsOkHttpFactory {
+    private const val MAX_CACHED_CLIENTS = 4
+
+    private data class ClientCacheKey(
+        val normalizedFingerprint: String,
+        val bearerToken: String?
+    )
+
+    private val sharedBaseClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(45, TimeUnit.SECONDS)
+        .build()
+
+    private val clientCache = object : LinkedHashMap<ClientCacheKey, OkHttpClient>(MAX_CACHED_CLIENTS, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ClientCacheKey, OkHttpClient>?): Boolean =
+            size > MAX_CACHED_CLIENTS
+    }
+
+    internal fun clearCacheForTesting() {
+        synchronized(clientCache) {
+            clientCache.clear()
+        }
+    }
+
     fun createPinnedClient(
         expectedFingerprintSha256: String,
         bearerToken: String? = null
     ): OkHttpClient {
+        val normalizedFp = expectedFingerprintSha256.trim().lowercase()
+        val normalizedToken = bearerToken?.trim()?.takeIf { it.isNotEmpty() }
+        val key = ClientCacheKey(normalizedFp, normalizedToken)
+
+        synchronized(clientCache) {
+            clientCache[key]?.let { return it }
+        }
+
         val trustManager = object : X509TrustManager {
             override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
 
             @Throws(CertificateException::class)
             override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
-                PinnedTlsCertificateVerifier.verify(chain, expectedFingerprintSha256)
+                PinnedTlsCertificateVerifier.verify(chain, normalizedFp)
             }
 
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
@@ -58,23 +90,23 @@ object PinnedTlsOkHttpFactory {
             init(null, arrayOf<TrustManager>(trustManager), SecureRandom())
         }
 
-        val builder = OkHttpClient.Builder()
+        val builder = sharedBaseClient.newBuilder()
             .sslSocketFactory(sslContext.socketFactory, trustManager)
             // Security is strictly enforced via the QR-pinned leaf cert SHA-256 fingerprint, allowing dynamic LAN IPs.
             .hostnameVerifier(HostnameVerifier { _, _ -> true })
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(45, TimeUnit.SECONDS)
-            .writeTimeout(45, TimeUnit.SECONDS)
 
-        if (!bearerToken.isNullOrBlank()) {
+        if (normalizedToken != null) {
             builder.addInterceptor { chain ->
                 val req = chain.request().newBuilder()
-                    .header("Authorization", "Bearer $bearerToken")
+                    .header("Authorization", "Bearer $normalizedToken")
                     .build()
                 chain.proceed(req)
             }
         }
 
-        return builder.build()
+        val built = builder.build()
+        return synchronized(clientCache) {
+            clientCache.getOrPut(key) { built }
+        }
     }
 }

@@ -9,6 +9,7 @@ import com.meloberry.android.data.sync.DiscoveredDesktop
 import com.meloberry.android.data.sync.LanCatalogSessionDto
 import com.meloberry.android.data.sync.LanSyncRepository
 import com.meloberry.android.data.sync.PairingQrData
+import com.meloberry.android.data.sync.PairingUriParser
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,6 +25,7 @@ data class SyncUiState(
     val discoveredDesktops: List<DiscoveredDesktop> = emptyList(),
     val remoteCatalog: List<LanCatalogSessionDto> = emptyList(),
     val pinnedSessionIds: Set<String> = emptySet(),
+    val isDeviceRevoked: Boolean = false,
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null
@@ -52,16 +54,18 @@ class SyncViewModel @Inject constructor(
 
     val uiState: StateFlow<SyncUiState> = combine(
         coreData,
+        syncRepository.isDeviceRevoked,
         isBusy,
         statusMessage,
         errorMessage
-    ) { core, busy, status, err ->
+    ) { core, revoked, busy, status, err ->
         SyncUiState(
             pairedDesktop = core.paired,
             pendingTelemetryCount = core.pendingCount,
             discoveredDesktops = core.discovered,
             remoteCatalog = core.catalog,
             pinnedSessionIds = core.pinnedIds,
+            isDeviceRevoked = revoked,
             isBusy = busy,
             statusMessage = status,
             errorMessage = err
@@ -82,16 +86,29 @@ class SyncViewModel @Inject constructor(
         errorMessage.value = null
     }
 
+    fun pairWithLink(rawUri: String, deviceName: String = "") {
+        val parsed = PairingUriParser.parse(rawUri)
+        if (parsed == null) {
+            errorMessage.value = "Invalid pairing link. Copy the full meloberry://pair?... link from Meloberry Studio."
+            return
+        }
+        pairWithQr(parsed, deviceName)
+    }
+
     fun pairWithQr(qrData: PairingQrData, deviceName: String = "") {
         viewModelScope.launch {
             isBusy.value = true
             errorMessage.value = null
             statusMessage.value = null
             val res = syncRepository.pairWithDesktop(qrData, deviceName)
-            res.onSuccess {
-                statusMessage.value = "Paired with ${it.serverName}."
+            res.onSuccess { paired ->
                 val syncOutcome = syncRepository.syncNow()
-                statusMessage.value = syncOutcome.message
+                if (syncOutcome.ok) {
+                    statusMessage.value = "Paired with ${paired.serverName} · ${syncOutcome.message}"
+                } else {
+                    statusMessage.value = "Paired with ${paired.serverName}."
+                    errorMessage.value = syncOutcome.message
+                }
             }.onFailure { err ->
                 errorMessage.value = err.message ?: "Pairing failed."
             }

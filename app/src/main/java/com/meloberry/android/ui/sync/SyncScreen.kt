@@ -22,8 +22,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -51,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.meloberry.android.data.sync.DiscoveredDesktop
 import com.meloberry.android.data.sync.PairingQrData
 import com.meloberry.android.ui.theme.LocalMeloberryColors
 import com.meloberry.android.ui.theme.MeloberryThemeMode
@@ -66,7 +69,9 @@ fun SyncScreen(
     val tokens = LocalMeloberryColors.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showScanner by remember { mutableStateOf(false) }
+    var showRePairPanel by remember { mutableStateOf(false) }
 
+    var pairingLink by remember { mutableStateOf("") }
     var manualHost by remember { mutableStateOf("") }
     var manualPort by remember { mutableStateOf("47821") }
     var manualPin by remember { mutableStateOf("") }
@@ -76,6 +81,12 @@ fun SyncScreen(
     DisposableEffect(Unit) {
         viewModel.startDiscovery()
         onDispose { viewModel.stopDiscovery() }
+    }
+
+    LaunchedEffect(state.isDeviceRevoked) {
+        if (!state.isDeviceRevoked) {
+            showRePairPanel = false
+        }
     }
 
     LaunchedEffect(state.statusMessage, state.errorMessage) {
@@ -126,6 +137,94 @@ fun SyncScreen(
             // Paired Desktop card or Pairing UI
             val paired = state.pairedDesktop
             if (paired != null) {
+                if (state.isDeviceRevoked) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = tokens.bad.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, tokens.bad.copy(alpha = 0.5f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Default.Warning, contentDescription = null, tint = tokens.bad)
+                                Text(
+                                    "Device revoked in Meloberry Studio",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = tokens.text
+                                )
+                            }
+                            Text(
+                                "Your offline library and pending study reports are safe. Re-pair with Meloberry Studio to resume syncing.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.muted
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { showRePairPanel = true },
+                                    enabled = !state.isBusy
+                                ) {
+                                    Text("Re-pair via QR / Link")
+                                }
+                                OutlinedButton(
+                                    onClick = { showScanner = true },
+                                    enabled = !state.isBusy
+                                ) {
+                                    Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Scan QR")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (showRePairPanel) {
+                    PairingCard(
+                        title = "Re-pair Meloberry Studio",
+                        isBusy = state.isBusy,
+                        discoveredDesktops = state.discoveredDesktops,
+                        pairingLink = pairingLink,
+                        onPairingLinkChange = { pairingLink = it },
+                        manualHost = manualHost,
+                        onManualHostChange = { manualHost = it },
+                        manualPort = manualPort,
+                        onManualPortChange = { manualPort = it },
+                        manualPin = manualPin,
+                        onManualPinChange = { manualPin = it },
+                        manualFp = manualFp,
+                        onManualFpChange = { manualFp = it },
+                        onPickDiscovered = { d ->
+                            manualHost = d.host
+                            manualPort = d.port.toString()
+                            manualName = d.displayName
+                        },
+                        onScanQr = { showScanner = true },
+                        onPairWithLink = {
+                            viewModel.pairWithLink(pairingLink)
+                            pairingLink = ""
+                        },
+                        onPairManual = {
+                            val port = manualPort.toIntOrNull() ?: return@PairingCard
+                            viewModel.pairWithQr(
+                                PairingQrData(
+                                    host = manualHost.trim(),
+                                    port = port,
+                                    pin = manualPin.trim(),
+                                    certFingerprintSha256 = manualFp.trim().lowercase(),
+                                    serverName = manualName.ifBlank { paired.serverName }
+                                )
+                            )
+                        }
+                    )
+                }
+
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -134,7 +233,11 @@ fun SyncScreen(
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Icon(Icons.Default.DesktopWindows, contentDescription = null, tint = tokens.ok)
+                            Icon(
+                                Icons.Default.DesktopWindows,
+                                contentDescription = null,
+                                tint = if (state.isDeviceRevoked) tokens.bad else tokens.ok
+                            )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(paired.serverName, style = MaterialTheme.typography.titleMedium, color = tokens.text)
                                 Text(
@@ -211,102 +314,43 @@ fun SyncScreen(
                     }
                 }
             } else {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = tokens.surface),
-                    border = BorderStroke(1.dp, tokens.border)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Pair Meloberry Studio", style = MaterialTheme.typography.titleMedium, color = tokens.text)
-                        Text(
-                            "Open Meloberry Studio on your PC → Settings → Android Companion → Pair Android Device.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = tokens.muted
-                        )
-                        Button(onClick = { showScanner = true }, modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Default.QrCodeScanner, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Scan Pairing QR Code")
-                        }
-
-                        if (state.discoveredDesktops.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text("Discovered on LAN", style = MaterialTheme.typography.labelMedium, color = tokens.accent)
-                            state.discoveredDesktops.forEach { d ->
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = tokens.background,
-                                    border = BorderStroke(1.dp, tokens.border),
-                                    onClick = {
-                                        manualHost = d.host
-                                        manualPort = d.port.toString()
-                                        manualName = d.displayName
-                                    }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(10.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(d.displayName, style = MaterialTheme.typography.bodyMedium, color = tokens.text)
-                                        Text("${d.host}:${d.port}", style = MaterialTheme.typography.labelMedium, color = tokens.muted)
-                                    }
-                                }
-                            }
-                        }
-
-                        Text("Or enter manually:", style = MaterialTheme.typography.labelMedium, color = tokens.muted)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = manualHost,
-                                onValueChange = { manualHost = it },
-                                label = { Text("Host IP") },
-                                singleLine = true,
-                                modifier = Modifier.weight(2f)
+                PairingCard(
+                    title = "Pair Meloberry Studio",
+                    isBusy = state.isBusy,
+                    discoveredDesktops = state.discoveredDesktops,
+                    pairingLink = pairingLink,
+                    onPairingLinkChange = { pairingLink = it },
+                    manualHost = manualHost,
+                    onManualHostChange = { manualHost = it },
+                    manualPort = manualPort,
+                    onManualPortChange = { manualPort = it },
+                    manualPin = manualPin,
+                    onManualPinChange = { manualPin = it },
+                    manualFp = manualFp,
+                    onManualFpChange = { manualFp = it },
+                    onPickDiscovered = { d ->
+                        manualHost = d.host
+                        manualPort = d.port.toString()
+                        manualName = d.displayName
+                    },
+                    onScanQr = { showScanner = true },
+                    onPairWithLink = {
+                        viewModel.pairWithLink(pairingLink)
+                        pairingLink = ""
+                    },
+                    onPairManual = {
+                        val port = manualPort.toIntOrNull() ?: return@PairingCard
+                        viewModel.pairWithQr(
+                            PairingQrData(
+                                host = manualHost.trim(),
+                                port = port,
+                                pin = manualPin.trim(),
+                                certFingerprintSha256 = manualFp.trim().lowercase(),
+                                serverName = manualName.ifBlank { "Meloberry Studio" }
                             )
-                            OutlinedTextField(
-                                value = manualPort,
-                                onValueChange = { manualPort = it },
-                                label = { Text("Port") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        OutlinedTextField(
-                            value = manualPin,
-                            onValueChange = { manualPin = it.take(6) },
-                            label = { Text("6-Digit PIN") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
                         )
-                        OutlinedTextField(
-                            value = manualFp,
-                            onValueChange = { manualFp = it },
-                            label = { Text("TLS Fingerprint (64-char SHA-256)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Button(
-                            onClick = {
-                                val port = manualPort.toIntOrNull() ?: return@Button
-                                viewModel.pairWithQr(
-                                    PairingQrData(
-                                        host = manualHost.trim(),
-                                        port = port,
-                                        pin = manualPin.trim(),
-                                        certFingerprintSha256 = manualFp.trim().lowercase(),
-                                        serverName = manualName.ifBlank { "Meloberry Studio" }
-                                    )
-                                )
-                            },
-                            enabled = !state.isBusy && manualHost.isNotBlank() && manualPin.length == 6 && manualFp.trim().length == 64
-                        ) {
-                            Text("Pair Manually")
-                        }
                     }
-                }
+                )
             }
 
             // Theme Picker
@@ -356,5 +400,127 @@ fun SyncScreen(
             },
             onDismiss = { showScanner = false }
         )
+    }
+}
+
+@Composable
+private fun PairingCard(
+    title: String,
+    isBusy: Boolean,
+    discoveredDesktops: List<DiscoveredDesktop>,
+    pairingLink: String,
+    onPairingLinkChange: (String) -> Unit,
+    manualHost: String,
+    onManualHostChange: (String) -> Unit,
+    manualPort: String,
+    onManualPortChange: (String) -> Unit,
+    manualPin: String,
+    onManualPinChange: (String) -> Unit,
+    manualFp: String,
+    onManualFpChange: (String) -> Unit,
+    onPickDiscovered: (DiscoveredDesktop) -> Unit,
+    onScanQr: () -> Unit,
+    onPairWithLink: () -> Unit,
+    onPairManual: () -> Unit
+) {
+    val tokens = LocalMeloberryColors.current
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = tokens.surface),
+        border = BorderStroke(1.dp, tokens.border)
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = tokens.text)
+            Text(
+                "Open Meloberry Studio on your PC → Settings → Android Companion → Enable LAN Sync → Pair Android Device.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = tokens.muted
+            )
+            Button(onClick = onScanQr, modifier = Modifier.fillMaxWidth(), enabled = !isBusy) {
+                Icon(Icons.Default.QrCodeScanner, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Scan Pairing QR Code")
+            }
+
+            Text("Or paste pairing link:", style = MaterialTheme.typography.labelMedium, color = tokens.muted)
+            OutlinedTextField(
+                value = pairingLink,
+                onValueChange = onPairingLinkChange,
+                label = { Text("meloberry://pair?...") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedButton(
+                onClick = onPairWithLink,
+                enabled = !isBusy && pairingLink.trim().startsWith("meloberry://pair", ignoreCase = true),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Pair via Link")
+            }
+
+            if (discoveredDesktops.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("Discovered on LAN", style = MaterialTheme.typography.labelMedium, color = tokens.accent)
+                discoveredDesktops.forEach { d ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = tokens.background,
+                        border = BorderStroke(1.dp, tokens.border),
+                        onClick = { onPickDiscovered(d) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(d.displayName, style = MaterialTheme.typography.bodyMedium, color = tokens.text)
+                            Text("${d.host}:${d.port}", style = MaterialTheme.typography.labelMedium, color = tokens.muted)
+                        }
+                    }
+                }
+            }
+
+            Text("Or enter manually:", style = MaterialTheme.typography.labelMedium, color = tokens.muted)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = manualHost,
+                    onValueChange = onManualHostChange,
+                    label = { Text("Host IP") },
+                    singleLine = true,
+                    modifier = Modifier.weight(2f)
+                )
+                OutlinedTextField(
+                    value = manualPort,
+                    onValueChange = onManualPortChange,
+                    label = { Text("Port") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            OutlinedTextField(
+                value = manualPin,
+                onValueChange = { onManualPinChange(it.take(6)) },
+                label = { Text("6-Digit PIN") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = manualFp,
+                onValueChange = onManualFpChange,
+                label = { Text("TLS Fingerprint (64-char SHA-256)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+                onClick = onPairManual,
+                enabled = !isBusy && manualHost.isNotBlank() && manualPin.length == 6 && manualFp.trim().length == 64
+            ) {
+                Text("Pair Manually")
+            }
+        }
     }
 }

@@ -3,7 +3,9 @@ package com.meloberry.android.data.sync
 import com.meloberry.android.data.db.PendingExamMutationEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -35,6 +37,51 @@ class LanSyncAndReviewTest {
         assertNull(PairingUriParser.parse("meloberry://pair?v=1&host=1.2.3.4&port=47821&pin=1234&fp=$fp"))
         assertNull(PairingUriParser.parse("meloberry://pair?v=1&host=1.2.3.4&port=99999&pin=123456&fp=$fp"))
         assertNull(PairingUriParser.parse("meloberry://pair?v=1&host=1.2.3.4&port=47821&pin=123456&fp=short"))
+
+        // Leading/trailing whitespace around a pasted pairing link is trimmed cleanly
+        val padded = PairingUriParser.parse("   meloberry://pair?v=1&host=10.0.0.5&port=47821&pin=012345&fp=$fp&name=Workstation%2001\n")
+        assertNotNull(padded)
+        assertEquals("10.0.0.5", padded!!.host)
+        assertEquals("Workstation 01", padded.serverName)
+    }
+
+    @Test
+    fun pinnedTlsOkHttpFactory_reusesCachedClientsForSameCredentialsAndRotatesOnTokenChange() {
+        PinnedTlsOkHttpFactory.clearCacheForTesting()
+        val fp = "c".repeat(64)
+        val c1 = PinnedTlsOkHttpFactory.createPinnedClient(fp, "mby_lan_token_1")
+        val c2 = PinnedTlsOkHttpFactory.createPinnedClient(fp.uppercase(), "mby_lan_token_1")
+        val c3 = PinnedTlsOkHttpFactory.createPinnedClient(fp, "mby_lan_token_2")
+        val c4 = PinnedTlsOkHttpFactory.createPinnedClient("d".repeat(64), "mby_lan_token_1")
+
+        assertSame(c1, c2)
+        assertSame(c1.connectionPool, c3.connectionPool)
+        assertNotSame(c1, c3)
+        assertNotSame(c1, c4)
+    }
+
+    @Test
+    fun classifyExamMutationHttpResponse_distinguishesSuccess401ClientValidationAndTransientErrors() {
+        assertEquals(ExamMutationPushResult.Success, classifyExamMutationHttpResponse(200, """{"deleted":true}"""))
+        assertEquals(ExamMutationPushResult.Unauthorized401, classifyExamMutationHttpResponse(401, """{"error":{"code":"LanSync.Unauthorized","message":"A valid companion bearer token is required."}}"""))
+
+        val rejected = classifyExamMutationHttpResponse(
+            400,
+            """{"error":{"code":"LanSync.InvalidInput","message":"Exam target date must be in the future."}}"""
+        )
+        assertTrue(rejected is ExamMutationPushResult.RejectedClientError)
+        assertEquals(400, (rejected as ExamMutationPushResult.RejectedClientError).code)
+        assertEquals("Exam target date must be in the future.", rejected.message)
+
+        val rejected422 = classifyExamMutationHttpResponse(422, """{"error":"Unknown workspace"}""")
+        assertTrue(rejected422 is ExamMutationPushResult.RejectedClientError)
+        assertEquals("Unknown workspace", (rejected422 as ExamMutationPushResult.RejectedClientError).message)
+
+        val transient503 = classifyExamMutationHttpResponse(503, """{"error":"Busy"}""")
+        assertTrue(transient503 is ExamMutationPushResult.TransientFailure)
+
+        val transient429 = classifyExamMutationHttpResponse(429, """{"error":"Too many requests"}""")
+        assertTrue(transient429 is ExamMutationPushResult.TransientFailure)
     }
 
     @Test
