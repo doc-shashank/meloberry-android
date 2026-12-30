@@ -44,13 +44,14 @@ object DiagramCoordinateMapper {
     ): DiagramHotspotPayload? {
         if (bounds.width <= 0f || bounds.height <= 0f) return null
         return hotspots.firstOrNull { hs ->
-            if (hs.rect.size < 4) return@firstOrNull false
-            val rx = bounds.left + (hs.rect[0].toFloat() * bounds.width)
-            val ry = bounds.top + (hs.rect[1].toFloat() * bounds.height)
-            val rw = hs.rect[2].toFloat() * bounds.width
-            val rh = hs.rect[3].toFloat() * bounds.height
-            tapX in (rx - hitPaddingPx)..(rx + rw + hitPaddingPx) &&
-                tapY in (ry - hitPaddingPx)..(ry + rh + hitPaddingPx)
+            hs.effectiveRects().any { r ->
+                val rx = bounds.left + (r[0].toFloat() * bounds.width)
+                val ry = bounds.top + (r[1].toFloat() * bounds.height)
+                val rw = r[2].toFloat() * bounds.width
+                val rh = r[3].toFloat() * bounds.height
+                tapX in (rx - hitPaddingPx)..(rx + rw + hitPaddingPx) &&
+                    tapY in (ry - hitPaddingPx)..(ry + rh + hitPaddingPx)
+            }
         }
     }
 }

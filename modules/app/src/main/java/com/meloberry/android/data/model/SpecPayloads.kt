@@ -38,8 +38,13 @@ data class DiagramHotspotPayload(
     val index: Int,
     val label: String = "",
     val note: String = "",
-    val rect: List<Double> = emptyList()
-)
+    val rect: List<Double> = emptyList(),
+    val rects: List<List<Double>>? = null
+) {
+    fun effectiveRects(): List<List<Double>> =
+        rects?.filter { it.size == 4 }?.takeIf { it.isNotEmpty() }
+            ?: if (rect.size == 4) listOf(rect) else emptyList()
+}
 
 @Serializable
 data class DiagramExplorePayload(
@@ -138,8 +143,13 @@ data class RelabelBoxPayload(
     val index: Int,
     val label: String = "",
     val aliases: List<String> = emptyList(),
-    val rect: List<Double> = emptyList()
-)
+    val rect: List<Double> = emptyList(),
+    val rects: List<List<Double>>? = null
+) {
+    fun effectiveRects(): List<List<Double>> =
+        rects?.filter { it.size == 4 }?.takeIf { it.isNotEmpty() }
+            ?: if (rect.size == 4) listOf(rect) else emptyList()
+}
 
 @Serializable
 data class RelabelPayload(

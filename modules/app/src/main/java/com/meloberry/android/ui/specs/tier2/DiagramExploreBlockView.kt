@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -49,7 +50,10 @@ import coil3.compose.AsyncImage
 import com.meloberry.android.data.model.ArticleBlockPackageDto
 import com.meloberry.android.data.model.DiagramHotspotPayload
 import com.meloberry.android.data.model.SpecPayloadParser
+import com.meloberry.android.domain.logic.CalloutBadgeLayout
+import com.meloberry.android.domain.logic.CalloutSlotInput
 import com.meloberry.android.domain.logic.DiagramCoordinateMapper
+import com.meloberry.android.domain.logic.ImageDisplayBounds
 import com.meloberry.android.ui.richtext.MeloberryMarkdownText
 import com.meloberry.android.ui.specs.tier1.lookupResolvedAssetFile
 import com.meloberry.android.ui.theme.LocalMeloberryColors
@@ -88,12 +92,30 @@ fun DiagramExploreBlockView(
         var panX by remember(block.id) { mutableFloatStateOf(0f) }
         var panY by remember(block.id) { mutableFloatStateOf(0f) }
 
-        val bounds = remember(imgNaturalW, imgNaturalH, viewportSize) {
-            DiagramCoordinateMapper.computeFitImageBounds(
-                imgNaturalW,
-                imgNaturalH,
-                viewportSize.width.toFloat(),
-                viewportSize.height.toFloat()
+        val density = LocalDensity.current
+        val gutterPx = with(density) { 24.dp.toPx() }
+        val badgeRadiusPx = with(density) { 12.dp.toPx() }
+        val offsetPx = with(density) { 19.dp.toPx() }
+        val minSpacingPx = with(density) { 28.dp.toPx() }
+        val lineStrokePx = with(density) { 1.5.dp.toPx() }
+        val anchorDotRadiusPx = with(density) { 2.5.dp.toPx() }
+        val badgeTextPx = with(density) { 11.dp.toPx() }
+
+        val bounds = remember(imgNaturalW, imgNaturalH, viewportSize, gutterPx) {
+            val innerW = (viewportSize.width.toFloat() - gutterPx * 2f).coerceAtLeast(1f)
+            val innerH = (viewportSize.height.toFloat() - gutterPx * 2f).coerceAtLeast(1f)
+            val fit = DiagramCoordinateMapper.computeFitImageBounds(imgNaturalW, imgNaturalH, innerW, innerH)
+            ImageDisplayBounds(fit.left + gutterPx, fit.top + gutterPx, fit.width, fit.height)
+        }
+        val badgePlacements = remember(payload.hotspots, bounds, viewportSize, badgeRadiusPx, offsetPx, minSpacingPx) {
+            CalloutBadgeLayout.computeLayout(
+                slots = payload.hotspots.map { CalloutSlotInput(it.index, it.effectiveRects()) },
+                imageBounds = bounds,
+                stageWidth = viewportSize.width.toFloat(),
+                stageHeight = viewportSize.height.toFloat(),
+                badgeRadiusPx = badgeRadiusPx,
+                offsetPx = offsetPx,
+                minSpacingPx = minSpacingPx
             )
         }
 
@@ -113,7 +135,7 @@ fun DiagramExploreBlockView(
                 val canvasBlock: @Composable (Modifier) -> Unit = { m ->
                     Box(
                         modifier = m
-                            .height(300.dp)
+                            .height(332.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(tokens.background)
                             .onSizeChanged { viewportSize = it }
@@ -130,12 +152,17 @@ fun DiagramExploreBlockView(
                                     }
                                 }
                             }
-                            .pointerInput(bounds, payload.hotspots, scale, panX, panY) {
+                            .pointerInput(bounds, payload.hotspots, badgePlacements, scale, panX, panY) {
                                 detectTapGestures { offset ->
                                     val cx = viewportSize.width / 2f
                                     val cy = viewportSize.height / 2f
                                     val localX = (offset.x - panX - cx) / scale + cx
                                     val localY = (offset.y - panY - cy) / scale + cy
+                                    val badgeHitId = CalloutBadgeLayout.findTappedBadgeId(localX, localY, badgePlacements)
+                                    if (badgeHitId != null) {
+                                        selectedHotspot = payload.hotspots.firstOrNull { it.index == badgeHitId }
+                                        return@detectTapGestures
+                                    }
                                     val hit = DiagramCoordinateMapper.findTappedHotspot(localX, localY, bounds, payload.hotspots)
                                     if (hit != null) selectedHotspot = hit
                                 }
@@ -151,7 +178,9 @@ fun DiagramExploreBlockView(
                             AsyncImage(
                                 model = file,
                                 contentDescription = title ?: "Interactive diagram",
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
                                 contentScale = ContentScale.Fit,
                                 onSuccess = { success ->
                                     val sz = success.painter.intrinsicSize
@@ -164,40 +193,68 @@ fun DiagramExploreBlockView(
                         }
 
                         Canvas(modifier = Modifier.fillMaxSize()) {
-                            payload.hotspots.forEach { hs ->
-                                if (hs.rect.size < 4) return@forEach
-                                val rx = bounds.left + hs.rect[0].toFloat() * bounds.width
-                                val ry = bounds.top + hs.rect[1].toFloat() * bounds.height
-                                val rw = hs.rect[2].toFloat() * bounds.width
-                                val rh = hs.rect[3].toFloat() * bounds.height
+                            val placementById = badgePlacements.associateBy { it.id }
+                            val labelPaint = android.graphics.Paint().apply {
+                                this.color = android.graphics.Color.WHITE
+                                textSize = badgeTextPx
+                                textAlign = android.graphics.Paint.Align.CENTER
+                                isAntiAlias = true
+                                isFakeBoldText = true
+                            }
+
+                            payload.hotspots.forEachIndexed { listIdx, hs ->
+                                val rects = hs.effectiveRects()
+                                if (rects.isEmpty()) return@forEachIndexed
                                 val isSel = selectedHotspot?.index == hs.index
                                 val color = if (isSel) tokens.select else tokens.accent
 
-                                drawRect(
-                                    color = color.copy(alpha = if (isSel) 0.25f else 0.14f),
-                                    topLeft = Offset(rx, ry),
-                                    size = Size(rw, rh)
-                                )
-                                drawRect(
-                                    color = color,
-                                    topLeft = Offset(rx, ry),
-                                    size = Size(rw, rh),
-                                    style = Stroke(width = if (isSel) 5f else 3f)
-                                )
+                                rects.forEach { r ->
+                                    val rx = bounds.left + r[0].toFloat() * bounds.width
+                                    val ry = bounds.top + r[1].toFloat() * bounds.height
+                                    val rw = r[2].toFloat() * bounds.width
+                                    val rh = r[3].toFloat() * bounds.height
 
-                                val pinCenter = Offset(rx + rw / 2f, ry + rh / 2f)
-                                drawCircle(color = color, radius = 18f, center = pinCenter)
+                                    drawRect(
+                                        color = color.copy(alpha = if (isSel) 0.25f else 0.14f),
+                                        topLeft = Offset(rx, ry),
+                                        size = Size(rw, rh)
+                                    )
+                                    drawRect(
+                                        color = color,
+                                        topLeft = Offset(rx, ry),
+                                        size = Size(rw, rh),
+                                        style = Stroke(width = if (isSel) 4f else 2.5f)
+                                    )
+                                }
+
+                                val placement = placementById[hs.index] ?: return@forEachIndexed
+                                placement.leaders.forEach { seg ->
+                                    drawLine(
+                                        color = color.copy(alpha = 0.85f),
+                                        start = Offset(seg.startX, seg.startY),
+                                        end = Offset(seg.endX, seg.endY),
+                                        strokeWidth = if (isSel) lineStrokePx * 1.35f else lineStrokePx
+                                    )
+                                    drawCircle(
+                                        color = color,
+                                        radius = anchorDotRadiusPx,
+                                        center = Offset(seg.endX, seg.endY)
+                                    )
+                                }
+
+                                val pinCenter = Offset(placement.badgeX, placement.badgeY)
+                                drawCircle(color = color, radius = placement.badgeRadius, center = pinCenter)
+                                drawCircle(
+                                    color = Color.White,
+                                    radius = placement.badgeRadius,
+                                    center = pinCenter,
+                                    style = Stroke(width = lineStrokePx)
+                                )
                                 drawContext.canvas.nativeCanvas.drawText(
-                                    hs.index.toString(),
+                                    (listIdx + 1).toString(),
                                     pinCenter.x,
-                                    pinCenter.y + 7f,
-                                    android.graphics.Paint().apply {
-                                        this.color = android.graphics.Color.WHITE
-                                        textSize = 20f
-                                        textAlign = android.graphics.Paint.Align.CENTER
-                                        isAntiAlias = true
-                                        isFakeBoldText = true
-                                    }
+                                    pinCenter.y + badgeTextPx * 0.36f,
+                                    labelPaint
                                 )
                             }
                         }

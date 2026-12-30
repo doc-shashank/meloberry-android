@@ -41,13 +41,17 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.meloberry.android.data.model.DiagramHotspotPayload
 import com.meloberry.android.data.model.QuestionPackageDto
 import com.meloberry.android.data.model.SpecPayloadParser
+import com.meloberry.android.domain.logic.CalloutBadgeLayout
+import com.meloberry.android.domain.logic.CalloutSlotInput
 import com.meloberry.android.domain.logic.DiagramCoordinateMapper
+import com.meloberry.android.domain.logic.ImageDisplayBounds
 import com.meloberry.android.domain.logic.RelabelEvaluator
 import com.meloberry.android.domain.logic.Tier2Evaluation
 import com.meloberry.android.domain.model.PlayableSlide
@@ -96,16 +100,34 @@ fun RelabelQuestionView(
         var imgNaturalH by remember(question.id) { mutableFloatStateOf(700f) }
         var viewportSize by remember { mutableStateOf(IntSize(1, 1)) }
 
-        val bounds = remember(imgNaturalW, imgNaturalH, viewportSize) {
-            DiagramCoordinateMapper.computeFitImageBounds(
-                imgNaturalW,
-                imgNaturalH,
-                viewportSize.width.toFloat(),
-                viewportSize.height.toFloat()
-            )
+        val density = LocalDensity.current
+        val gutterPx = with(density) { 24.dp.toPx() }
+        val badgeRadiusPx = with(density) { 12.dp.toPx() }
+        val offsetPx = with(density) { 19.dp.toPx() }
+        val minSpacingPx = with(density) { 28.dp.toPx() }
+        val lineStrokePx = with(density) { 1.5.dp.toPx() }
+        val anchorDotRadiusPx = with(density) { 2.5.dp.toPx() }
+        val badgeTextPx = with(density) { 11.dp.toPx() }
+
+        val bounds = remember(imgNaturalW, imgNaturalH, viewportSize, gutterPx) {
+            val innerW = (viewportSize.width.toFloat() - gutterPx * 2f).coerceAtLeast(1f)
+            val innerH = (viewportSize.height.toFloat() - gutterPx * 2f).coerceAtLeast(1f)
+            val fit = DiagramCoordinateMapper.computeFitImageBounds(imgNaturalW, imgNaturalH, innerW, innerH)
+            ImageDisplayBounds(fit.left + gutterPx, fit.top + gutterPx, fit.width, fit.height)
         }
         val hitHotspots = remember(payload.boxes) {
-            payload.boxes.map { DiagramHotspotPayload(it.index, it.label, "", it.rect) }
+            payload.boxes.map { DiagramHotspotPayload(it.index, it.label, "", it.rect, it.rects) }
+        }
+        val badgePlacements = remember(payload.boxes, bounds, viewportSize, badgeRadiusPx, offsetPx, minSpacingPx) {
+            CalloutBadgeLayout.computeLayout(
+                slots = payload.boxes.map { CalloutSlotInput(it.index, it.effectiveRects()) },
+                imageBounds = bounds,
+                stageWidth = viewportSize.width.toFloat(),
+                stageHeight = viewportSize.height.toFloat(),
+                badgeRadiusPx = badgeRadiusPx,
+                offsetPx = offsetPx,
+                minSpacingPx = minSpacingPx
+            )
         }
         val labelBank = remember(question.id, payload.boxes, payload.distractors) {
             (payload.boxes.map { it.label } + payload.distractors).distinct().sorted()
@@ -120,12 +142,17 @@ fun RelabelQuestionView(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(280.dp)
+                    .height(312.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(tokens.background)
                     .onSizeChanged { viewportSize = it }
-                    .pointerInput(bounds, hitHotspots) {
+                    .pointerInput(bounds, hitHotspots, badgePlacements) {
                         detectTapGestures { offset ->
+                            val badgeHit = CalloutBadgeLayout.findTappedBadgeId(offset.x, offset.y, badgePlacements)
+                            if (badgeHit != null) {
+                                activeBoxIndex = badgeHit
+                                return@detectTapGestures
+                            }
                             val hit = DiagramCoordinateMapper.findTappedHotspot(offset.x, offset.y, bounds, hitHotspots)
                             if (hit != null) activeBoxIndex = hit.index
                         }
@@ -135,7 +162,9 @@ fun RelabelQuestionView(
                     AsyncImage(
                         model = file,
                         contentDescription = payload.prompt ?: "Relabel image",
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
                         contentScale = ContentScale.Fit,
                         onSuccess = { success ->
                             val sz = success.painter.intrinsicSize
@@ -148,35 +177,72 @@ fun RelabelQuestionView(
                 }
 
                 Canvas(modifier = Modifier.fillMaxSize()) {
+                    val placementById = badgePlacements.associateBy { it.id }
+                    val labelPaint = android.graphics.Paint().apply {
+                        color = android.graphics.Color.WHITE
+                        textSize = badgeTextPx
+                        textAlign = android.graphics.Paint.Align.CENTER
+                        isAntiAlias = true
+                        isFakeBoldText = true
+                    }
+
                     payload.boxes.forEach { box ->
-                        if (box.rect.size < 4) return@forEach
-                        val rx = bounds.left + box.rect[0].toFloat() * bounds.width
-                        val ry = bounds.top + box.rect[1].toFloat() * bounds.height
-                        val rw = box.rect[2].toFloat() * bounds.width
-                        val rh = box.rect[3].toFloat() * bounds.height
+                        val rects = box.effectiveRects()
+                        if (rects.isEmpty()) return@forEach
                         val boxRes = evaluation?.subItemResults?.firstOrNull { it.subItemId == "box_${box.index}" }
                         val isActive = activeBoxIndex == box.index
                         val fill = when {
-                            boxRes?.passed == true -> tokens.ok.copy(alpha = 0.8f)
-                            boxRes?.passed == false -> tokens.bad.copy(alpha = 0.8f)
-                            isActive -> tokens.select.copy(alpha = 0.9f)
+                            boxRes?.passed == true -> tokens.ok.copy(alpha = 0.78f)
+                            boxRes?.passed == false -> tokens.bad.copy(alpha = 0.78f)
+                            isActive -> tokens.select.copy(alpha = 0.88f)
                             else -> Color(0xFF18181B).copy(alpha = 0.88f)
                         }
-                        drawRect(color = fill, topLeft = Offset(rx, ry), size = Size(rw, rh))
-                        if (isActive) {
-                            drawRect(color = Color.White, topLeft = Offset(rx, ry), size = Size(rw, rh), style = Stroke(width = 4f))
+                        val accentColor = when {
+                            boxRes?.passed == true -> tokens.ok
+                            boxRes?.passed == false -> tokens.bad
+                            isActive -> tokens.select
+                            else -> Color(0xFF18181B)
                         }
-                        drawContext.canvas.nativeCanvas.drawText(
-                            "#${box.index}",
-                            rx + rw / 2f,
-                            ry + rh / 2f + 7f,
-                            android.graphics.Paint().apply {
-                                color = android.graphics.Color.WHITE
-                                textSize = 20f
-                                textAlign = android.graphics.Paint.Align.CENTER
-                                isAntiAlias = true
-                                isFakeBoldText = true
+
+                        rects.forEach { r ->
+                            val rx = bounds.left + r[0].toFloat() * bounds.width
+                            val ry = bounds.top + r[1].toFloat() * bounds.height
+                            val rw = r[2].toFloat() * bounds.width
+                            val rh = r[3].toFloat() * bounds.height
+                            drawRect(color = fill, topLeft = Offset(rx, ry), size = Size(rw, rh))
+                            if (isActive) {
+                                drawRect(color = Color.White, topLeft = Offset(rx, ry), size = Size(rw, rh), style = Stroke(width = 3f))
                             }
+                        }
+
+                        val placement = placementById[box.index] ?: return@forEach
+                        placement.leaders.forEach { seg ->
+                            drawLine(
+                                color = accentColor.copy(alpha = 0.82f),
+                                start = Offset(seg.startX, seg.startY),
+                                end = Offset(seg.endX, seg.endY),
+                                strokeWidth = if (isActive) lineStrokePx * 1.35f else lineStrokePx
+                            )
+                            drawCircle(
+                                color = accentColor,
+                                radius = anchorDotRadiusPx,
+                                center = Offset(seg.endX, seg.endY)
+                            )
+                        }
+
+                        val center = Offset(placement.badgeX, placement.badgeY)
+                        drawCircle(color = accentColor, radius = placement.badgeRadius, center = center)
+                        drawCircle(
+                            color = Color.White,
+                            radius = placement.badgeRadius,
+                            center = center,
+                            style = Stroke(width = lineStrokePx)
+                        )
+                        drawContext.canvas.nativeCanvas.drawText(
+                            box.index.toString(),
+                            center.x,
+                            center.y + badgeTextPx * 0.36f,
+                            labelPaint
                         )
                     }
                 }
