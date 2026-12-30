@@ -51,7 +51,8 @@ data class DiagramExplorePayload(
     val imagePath: String = "",
     val title: String? = null,
     val caption: String? = null,
-    val hotspots: List<DiagramHotspotPayload> = emptyList()
+    val hotspots: List<DiagramHotspotPayload> = emptyList(),
+    val avoidRects: List<List<Double>>? = null
 )
 
 @Serializable
@@ -161,7 +162,8 @@ data class RelabelPayload(
     val distractors: List<String> = emptyList(),
     val fuzzy: Boolean = true,
     val caseSensitive: Boolean = false,
-    val explanation: String? = null
+    val explanation: String? = null,
+    val avoidRects: List<List<Double>>? = null
 )
 
 @Serializable

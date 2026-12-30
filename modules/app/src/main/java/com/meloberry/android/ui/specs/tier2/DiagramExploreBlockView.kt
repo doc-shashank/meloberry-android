@@ -36,6 +36,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -93,21 +96,22 @@ fun DiagramExploreBlockView(
         var panY by remember(block.id) { mutableFloatStateOf(0f) }
 
         val density = LocalDensity.current
-        val gutterPx = with(density) { 24.dp.toPx() }
+        val gutterX = with(density) { 32.dp.toPx() }
+        val gutterY = with(density) { 26.dp.toPx() }
         val badgeRadiusPx = with(density) { 12.dp.toPx() }
-        val offsetPx = with(density) { 19.dp.toPx() }
+        val offsetPx = with(density) { 22.dp.toPx() }
         val minSpacingPx = with(density) { 28.dp.toPx() }
         val lineStrokePx = with(density) { 1.5.dp.toPx() }
         val anchorDotRadiusPx = with(density) { 2.5.dp.toPx() }
         val badgeTextPx = with(density) { 11.dp.toPx() }
 
-        val bounds = remember(imgNaturalW, imgNaturalH, viewportSize, gutterPx) {
-            val innerW = (viewportSize.width.toFloat() - gutterPx * 2f).coerceAtLeast(1f)
-            val innerH = (viewportSize.height.toFloat() - gutterPx * 2f).coerceAtLeast(1f)
+        val bounds = remember(imgNaturalW, imgNaturalH, viewportSize, gutterX, gutterY) {
+            val innerW = (viewportSize.width.toFloat() - gutterX * 2f).coerceAtLeast(1f)
+            val innerH = (viewportSize.height.toFloat() - gutterY * 2f).coerceAtLeast(1f)
             val fit = DiagramCoordinateMapper.computeFitImageBounds(imgNaturalW, imgNaturalH, innerW, innerH)
-            ImageDisplayBounds(fit.left + gutterPx, fit.top + gutterPx, fit.width, fit.height)
+            ImageDisplayBounds(fit.left + gutterX, fit.top + gutterY, fit.width, fit.height)
         }
-        val badgePlacements = remember(payload.hotspots, bounds, viewportSize, badgeRadiusPx, offsetPx, minSpacingPx) {
+        val badgePlacements = remember(payload.hotspots, payload.avoidRects, bounds, viewportSize, badgeRadiusPx, offsetPx, minSpacingPx) {
             CalloutBadgeLayout.computeLayout(
                 slots = payload.hotspots.map { CalloutSlotInput(it.index, it.effectiveRects()) },
                 imageBounds = bounds,
@@ -115,7 +119,8 @@ fun DiagramExploreBlockView(
                 stageHeight = viewportSize.height.toFloat(),
                 badgeRadiusPx = badgeRadiusPx,
                 offsetPx = offsetPx,
-                minSpacingPx = minSpacingPx
+                minSpacingPx = minSpacingPx,
+                avoidNormalizedRects = payload.avoidRects.orEmpty()
             )
         }
 
@@ -180,7 +185,7 @@ fun DiagramExploreBlockView(
                                 contentDescription = title ?: "Interactive diagram",
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(24.dp),
+                                    .padding(horizontal = 32.dp, vertical = 26.dp),
                                 contentScale = ContentScale.Fit,
                                 onSuccess = { success ->
                                     val sz = success.painter.intrinsicSize
@@ -228,18 +233,30 @@ fun DiagramExploreBlockView(
                                 }
 
                                 val placement = placementById[hs.index] ?: return@forEachIndexed
-                                placement.leaders.forEach { seg ->
-                                    drawLine(
-                                        color = color.copy(alpha = 0.85f),
-                                        start = Offset(seg.startX, seg.startY),
-                                        end = Offset(seg.endX, seg.endY),
-                                        strokeWidth = if (isSel) lineStrokePx * 1.35f else lineStrokePx
-                                    )
-                                    drawCircle(
-                                        color = color,
-                                        radius = anchorDotRadiusPx,
-                                        center = Offset(seg.endX, seg.endY)
-                                    )
+                                placement.leaders.forEach { leader ->
+                                    val pts = leader.points
+                                    if (pts.size >= 2) {
+                                        val path = Path().apply {
+                                            moveTo(pts[0].x, pts[0].y)
+                                            for (i in 1 until pts.size) {
+                                                lineTo(pts[i].x, pts[i].y)
+                                            }
+                                        }
+                                        drawPath(
+                                            path = path,
+                                            color = color.copy(alpha = 0.85f),
+                                            style = Stroke(
+                                                width = if (isSel) lineStrokePx * 1.35f else lineStrokePx,
+                                                cap = StrokeCap.Round,
+                                                join = StrokeJoin.Round
+                                            )
+                                        )
+                                        drawCircle(
+                                            color = color,
+                                            radius = anchorDotRadiusPx,
+                                            center = Offset(leader.end.x, leader.end.y)
+                                        )
+                                    }
                                 }
 
                                 val pinCenter = Offset(placement.badgeX, placement.badgeY)

@@ -134,4 +134,37 @@ class CalloutBadgeLayoutTest {
         // Tapping directly on badge 1 returns id 1
         assertEquals(1, CalloutBadgeLayout.findTappedBadgeId(p1.badgeX, p1.badgeY, placements))
     }
+
+    @Test
+    fun computeLayout_avoidsUnmaskedTextAboveBoxAndUsesOuterWhitespace() {
+        val imageBounds = ImageDisplayBounds(left = 36f, top = 28f, width = 500f, height = 400f)
+        // Mirrors Virchow triad top box with unmasked text ("Inflammation") right above it
+        val topBox = listOf(0.32, 0.16, 0.36, 0.08)
+        val unmaskedTextAbove = listOf(0.38, 0.07, 0.24, 0.08)
+
+        val placements = CalloutBadgeLayout.computeLayout(
+            slots = listOf(CalloutSlotInput(id = 1, normalizedRects = listOf(topBox))),
+            imageBounds = imageBounds,
+            stageWidth = 572f,
+            stageHeight = 456f,
+            badgeRadiusPx = 12f,
+            offsetPx = 22f,
+            minSpacingPx = 28f,
+            avoidNormalizedRects = listOf(unmaskedTextAbove)
+        )
+
+        assertEquals(1, placements.size)
+        val p = placements.first()
+        val textLeft = imageBounds.left + unmaskedTextAbove[0].toFloat() * imageBounds.width
+        val textTop = imageBounds.top + unmaskedTextAbove[1].toFloat() * imageBounds.height
+        val textRight = textLeft + unmaskedTextAbove[2].toFloat() * imageBounds.width
+        val textBottom = textTop + unmaskedTextAbove[3].toFloat() * imageBounds.height
+
+        val overlapsText = p.badgeX + p.badgeRadius > textLeft &&
+            p.badgeX - p.badgeRadius < textRight &&
+            p.badgeY + p.badgeRadius > textTop &&
+            p.badgeY - p.badgeRadius < textBottom
+        assertTrue("Badge should not overlap unmasked text above box", !overlapsText)
+        assertEquals(1, p.leaders.size)
+    }
 }
