@@ -25,7 +25,7 @@ object DatabaseModule {
             context,
             MeloberryDatabase::class.java,
             "meloberry_android.db"
-        ).fallbackToDestructiveMigration().build()
+        ).fallbackToDestructiveMigration(dropAllTables = true).build()
 
     @Provides
     fun provideLibraryDao(db: MeloberryDatabase): LibraryDao = db.libraryDao()

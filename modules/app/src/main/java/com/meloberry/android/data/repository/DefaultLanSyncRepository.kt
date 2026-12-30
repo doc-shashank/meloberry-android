@@ -160,7 +160,7 @@ class DefaultLanSyncRepository @Inject constructor(
                                     localDataSource.markTelemetryUploaded(rec.reportId, rec.workspaceId)
                                     telemetryUploaded++
                                 } else {
-                                    localDataSource.markTelemetryFailed(rec.reportId, item?.error)
+                                    localDataSource.markTelemetryFailed(rec.reportId, item.error)
                                 }
                             }
                         }

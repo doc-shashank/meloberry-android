@@ -4,9 +4,9 @@
 
 ## Prerequisites
 
-- **JDK 21** (`compileOptions` / `kotlinOptions` target Java 21 with `allWarningsAsErrors = true`)
+- **JDK 21+** (`compileOptions` / `kotlin.compilerOptions` target Java 21 with `allWarningsAsErrors = true`)
 - **Android SDK 35** (`compileSdk = 35`, `targetSdk = 35`, `minSdk = 26`)
-- **Gradle** on `PATH` (or Android Studio)
+- **Gradle Wrapper** (`.\gradlew.bat` / `./gradlew`, pinned to Gradle 9.9.4) or Android Studio
 - **Android CLI (`android`) / Platform Tools (`adb`)** for device deployment
 
 ---
@@ -38,16 +38,16 @@ Run directly from `Project-Andorid/`:
 
 ```powershell
 # 1. Unit tests + ArchitectureRulesTest (0 warnings, 0 failures)
-gradle :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest
+.\gradlew.bat :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest
 
 # 2. Android Lint
-gradle :app:lintDirectDebug :app:lintPlayDebug
+.\gradlew.bat :app:lintDirectDebug :app:lintPlayDebug
 
 # 3. Single signed Debug APK (direct, arm64-v8a) -> build/app/outputs/apk/direct/debug/ & artifacts/packages/
-gradle :app:assembleDirectDebug -Pmeloberry.abis=arm64-v8a
+.\gradlew.bat :app:assembleDirectDebug "-Pmeloberry.abis=arm64-v8a"
 
 # 4. R8-minified Release APK & Play App Bundle (verifies modules/app/proguard-rules.pro)
-gradle :app:assembleDirectRelease :app:bundlePlayRelease
+.\gradlew.bat :app:assembleDirectRelease :app:bundlePlayRelease
 ```
 
 ---

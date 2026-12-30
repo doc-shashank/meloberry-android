@@ -25,9 +25,9 @@
      - LAN Sync `/api/lan/*` TLS-pinned HTTP contract (`/api/lan/pair`, `/api/lan/telemetry`, `/api/lan/review/dashboard`, `/api/lan/catalog`, `/api/lan/sessions/{id}/package`, `/api/lan/review/deck`, `/api/lan/review/exams/{ws}`), mDNS `_meloberry._tcp.`, and `meloberry://pair?...` QR/link format.
      - `SessionAnalysisReport` schema v1.0 (`schemaVersion: "1.0"`).
    - **Local storage SSOT**: Room `meloberry_android.db` (packages, sessions, progress, pending telemetry outbox, paired desktop, cached dashboard, offline exam target mutations), DataStore `meloberry_preferences` (theme mode), internal storage `filesDir/packages/`, and shareable reports in `cacheDir/reports/` via `FileProvider`.
-   - **Zero warnings & R8 release readiness**: `modules/app/build.gradle.kts` enforces `kotlinOptions { allWarningsAsErrors = true }` and Release R8 (`isMinifyEnabled = true`, `isShrinkResources = true`) with `modules/app/proguard-rules.pro`. Never disable warnings globally or weaken existing unit/architecture tests.
+   - **Zero warnings & R8 release readiness**: `modules/app/build.gradle.kts` enforces `kotlin { compilerOptions { allWarningsAsErrors.set(true) } }` and Release R8 (`isMinifyEnabled = true`, `isShrinkResources = true`) with `modules/app/proguard-rules.pro`. Never disable warnings globally or weaken existing unit/architecture tests.
    - **Security invariants**: Preserve ZIP-slip path confinement, 1,000-entry / 50 MB per-entry / 250 MB total archive limits, UTF-8 BOM stripping, constant-time SHA-256 verification against `manifest.integrity` (rejecting unsigned stray files), Android Keystore AES-256-GCM bearer token encryption (`TokenCipher`), leaf certificate SHA-256 TLS pinning (`PinnedTlsCertificateVerifier`), `android:allowBackup="false"`, and `usesCleartextTraffic="false"`.
-   - **Scoped changes & verification**: Run `gradle :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest`, `gradle :app:lintDirectDebug :app:lintPlayDebug`, `gradle :app:assembleDirectDebug :app:assembleDirectRelease`, and `gradle :app:bundlePlayRelease` (or `../scripts/master_script.ps1 a verify`) with 0 warnings and 0 failures before finishing.
+   - **Scoped changes & verification**: Run `.\gradlew.bat :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest`, `.\gradlew.bat :app:lintDirectDebug :app:lintPlayDebug`, `.\gradlew.bat :app:assembleDirectDebug :app:assembleDirectRelease`, and `.\gradlew.bat :app:bundlePlayRelease` (or `../scripts/master_script.ps1 a verify`) with 0 warnings and 0 failures before finishing.
 
 ---
 
@@ -36,7 +36,7 @@
 ```text
 Project-Andorid/
 ├── .github/
-│   └── workflows/                           # GitHub Actions CI (hygiene + JDK 21/Gradle 8.13 verify) & CI-gated vX.Y.Z auto-tagger
+│   └── workflows/                           # GitHub Actions CI (hygiene + JDK 21/Gradle 9.9.4 verify) & CI-gated vX.Y.Z auto-tagger
 ├── AGENTS.md                                # Android architecture, permanent invariants & agent directives (this file)
 ├── README.md                                # Companion overview, features & build quick start
 ├── docs/                                    # Architecture, UI/Specs, Sync/Packages & Build/Release documentation hub
@@ -117,16 +117,16 @@ Run from `Project-Andorid/`:
 
 ```powershell
 # 1. Run all JVM unit tests and ArchitectureRulesTest across both flavors (0 failures, 0 warnings)
-gradle :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest
+.\gradlew.bat :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest
 
 # 2. Run Android Lint across both flavors
-gradle :app:lintDirectDebug :app:lintPlayDebug
+.\gradlew.bat :app:lintDirectDebug :app:lintPlayDebug
 
 # 3. Build Direct Debug & R8-minified Release APKs
-gradle :app:assembleDirectDebug :app:assembleDirectRelease
+.\gradlew.bat :app:assembleDirectDebug :app:assembleDirectRelease
 
 # 4. Build R8-minified Play Release App Bundle (.aab)
-gradle :app:bundlePlayRelease
+.\gradlew.bat :app:bundlePlayRelease
 ```
 
 Or drive the full verification, APK staging, ADB install/run, version bump, and cleanup workflows from the sibling `../scripts/` workspace REPL:

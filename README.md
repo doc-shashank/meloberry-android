@@ -21,9 +21,9 @@
 
 - **Android device:** Android 8.0 (API 26) or newer.
 - **Building from source (v0.1.1 / `versionCode 2`):**
-  - JDK 21
+  - JDK 21+
   - Android SDK 35 (Android 15)
-  - Android Studio (recommended) or Gradle 8.13 on `PATH`
+  - Android Studio (recommended) or included Gradle Wrapper (`./gradlew` / `.\gradlew.bat`, Gradle 9.9.4)
 
 ---
 
@@ -44,16 +44,16 @@ Open this folder in **Android Studio**, or build from the command line using Gra
 
 ```bash
 # 1. Slim single signed debug APK (direct flavor, arm64-v8a)
-gradle :app:assembleDirectDebug -Pmeloberry.abis=arm64-v8a
+./gradlew :app:assembleDirectDebug -Pmeloberry.abis=arm64-v8a
 
 # 2. Run unit & architecture tests (both flavors)
-gradle :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest
+./gradlew :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest
 
 # 3. Run Android lint checks
-gradle :app:lintDirectDebug :app:lintPlayDebug
+./gradlew :app:lintDirectDebug :app:lintPlayDebug
 
 # 4. Full release builds (R8-minified Direct APK + Play App Bundle)
-gradle :app:assembleDirectRelease :app:bundlePlayRelease
+./gradlew :app:assembleDirectRelease :app:bundlePlayRelease
 ```
 
 Assembled packages are written under `build/app/outputs/` and automatically mirrored with versioned filenames into `artifacts/packages/` (e.g., `Meloberry-Android-v0.1.1-c2-direct-debug.apk`).

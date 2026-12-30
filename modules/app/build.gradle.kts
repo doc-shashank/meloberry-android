@@ -2,7 +2,6 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
@@ -62,7 +61,9 @@ android {
 
     sourceSets {
         getByName("main") {
-            jniLibs.srcDir(rootProject.layout.projectDirectory.dir("artifacts/native/jniLibs"))
+            jniLibs.directories.add(
+                rootProject.layout.projectDirectory.dir("artifacts/native/jniLibs").asFile.relativeTo(projectDir).path
+            )
         }
     }
 
@@ -116,11 +117,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
 
-    kotlinOptions {
-        jvmTarget = "21"
-        allWarningsAsErrors = true
-    }
-
     buildFeatures {
         compose = true
         buildConfig = true
@@ -140,6 +136,13 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
+        allWarningsAsErrors.set(true)
     }
 }
 

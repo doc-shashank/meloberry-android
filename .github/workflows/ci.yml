@@ -123,7 +123,7 @@ jobs:
           PY
 
   verify:
-    name: Test, Lint & Build (JDK 21 / Gradle 8.13)
+    name: Test, Lint & Build (JDK 21 / Gradle 9.9.4)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -135,22 +135,22 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
-      - name: Setup Gradle 8.13
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.13"
 
       - name: Run unit & architecture tests
-        run: gradle :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest --no-daemon
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest --no-daemon
 
       - name: Run Android Lint
-        run: gradle :app:lintDirectDebug :app:lintPlayDebug --no-daemon
+        run: ./gradlew :app:lintDirectDebug :app:lintPlayDebug --no-daemon
 
       - name: Assemble Direct Debug & Release APKs (R8)
-        run: gradle :app:assembleDirectDebug :app:assembleDirectRelease --no-daemon
+        run: ./gradlew :app:assembleDirectDebug :app:assembleDirectRelease --no-daemon
 
       - name: Bundle Play Release AAB (R8)
-        run: gradle :app:bundlePlayRelease --no-daemon
+        run: ./gradlew :app:bundlePlayRelease --no-daemon
 
       - name: Upload Lint report on failure
         if: failure()

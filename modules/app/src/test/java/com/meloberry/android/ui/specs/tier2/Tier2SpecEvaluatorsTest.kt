@@ -230,7 +230,7 @@ class Tier2SpecEvaluatorsTest {
         assertEquals(false, aggregated.firstTryCorrect)
         assertEquals(2, aggregated.subItemResults?.size)
         assertTrue(aggregated.subItemResults!![0].passed)
-        assertFalse(aggregated.subItemResults!![1].passed)
+        assertFalse(aggregated.subItemResults[1].passed)
         assertEquals(listOf("999"), aggregated.selectedDistractors)
     }
 }
