@@ -40,7 +40,12 @@ jobs:
           import subprocess
           import sys
 
-          with open("app/build.gradle.kts", encoding="utf-8") as fh:
+          gradle_file = (
+              "modules/app/build.gradle.kts"
+              if os.path.isfile("modules/app/build.gradle.kts")
+              else "app/build.gradle.kts"
+          )
+          with open(gradle_file, encoding="utf-8") as fh:
               gradle_text = fh.read()
 
           name_match = re.search(r'(?m)^\s*versionName\s*=\s*"([^"]+)"', gradle_text)
@@ -53,7 +58,7 @@ jobs:
           match = semver_re.match(version_name or "")
           if not match or version_code is None or version_code < 1:
               print(
-                  f"Invalid version metadata in app/build.gradle.kts: versionName={version_name!r}, versionCode={version_code!r}",
+                  f"Invalid version metadata in {gradle_file}: versionName={version_name!r}, versionCode={version_code!r}",
                   file=sys.stderr,
               )
               sys.exit(1)

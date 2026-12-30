@@ -4,7 +4,7 @@
 
 1. **Unreleased Repository — Breaking Changes Allowed, Zero Backward Compatibility:** This repository is currently unreleased with no production user base. Breaking changes can happen and should be allowed to happen freely. There must be **no provision for maintaining backward compatibility** at all—do not add legacy Room schema migration chains, deprecated package aliases, fallback parsers, old-DTO shims, or retirement glue. Delete obsolete code outright and update callers/tests cleanly. (Note: **Desktop external wire contracts** listed under Invariant 4 must remain synchronized with Meloberry Desktop.)
 2. **Keep `AGENTS.md` Synchronized:** Update this file whenever Gradle modules, top-level packages, architecture boundaries, or verification commands change.
-3. **Strict Android Clean Architecture & Layer Isolation** (enforced by `app/src/test/java/com/meloberry/android/architecture/ArchitectureRulesTest.kt`):
+3. **Strict Android Clean Architecture & Layer Isolation** (enforced by `modules/app/src/test/java/com/meloberry/android/architecture/ArchitectureRulesTest.kt`):
    - **`domain/`** (`com.meloberry.android.domain.{model,logic,repository,usecase}`): **Pure Kotlin only.** Zero `android.*`, `androidx.*`, `ui.*`, `data.db.*`, `data.source.*`, `data.repository.*`, or `data.mapper.*` imports. Holds immutable domain models (`ThemeMode`, `StudyPackage`, `StudySession`, `StudyProgress`, `PairedDesktop`, `AnalyticsDashboard`, `PlayableSlide`, `LoadedStudySession`, `SessionAnalysisReportDto`), pure evaluators and calculators (`SlideFlattener`, `StudyTimerTracker`, `TelemetryReportBuilder`, `Tier1Evaluators`, `Tier2Evaluators`, `CatalogSyncDiffCalculator`, `ExamTargetOfflineMerger`, `PairingUriParser`), domain repository interfaces (`ThemeRepository`, `PackageRepository`, `StudySessionRepository`, `LanSyncRepository`), and selective orchestration use cases (`ObserveLibraryCardsUseCase`, `ObserveReviewDashboardUseCase`, `CompleteStudySessionUseCase`, `PairAndSyncDesktopUseCase`).
    - **`data/model/`** (`MbypkgContentModels.kt`, `SpecPayloads.kt`): Pure-Kotlin read-only `.mbypkg` content & 18 interactive spec payload models. Zero `android.*`, `androidx.*`, or Room imports. Property declaration order in `PackageManifest` is frozen for canonical `manifest.json` SHA-256 verification.
    - **`data/db/`** (`Entities.kt`, `Daos.kt`, `MeloberryDatabase.kt`): Room offline-first SSOT (`meloberry_android.db`). Room `@Entity` and `@Dao` types must **never** leak outside `data/` (and `di/DatabaseModule.kt`).
@@ -25,7 +25,7 @@
      - LAN Sync `/api/lan/*` TLS-pinned HTTP contract (`/api/lan/pair`, `/api/lan/telemetry`, `/api/lan/review/dashboard`, `/api/lan/catalog`, `/api/lan/sessions/{id}/package`, `/api/lan/review/deck`, `/api/lan/review/exams/{ws}`), mDNS `_meloberry._tcp.`, and `meloberry://pair?...` QR/link format.
      - `SessionAnalysisReport` schema v1.0 (`schemaVersion: "1.0"`).
    - **Local storage SSOT**: Room `meloberry_android.db` (packages, sessions, progress, pending telemetry outbox, paired desktop, cached dashboard, offline exam target mutations), DataStore `meloberry_preferences` (theme mode), internal storage `filesDir/packages/`, and shareable reports in `cacheDir/reports/` via `FileProvider`.
-   - **Zero warnings & R8 release readiness**: `app/build.gradle.kts` enforces `kotlinOptions { allWarningsAsErrors = true }` and Release R8 (`isMinifyEnabled = true`, `isShrinkResources = true`) with `app/proguard-rules.pro`. Never disable warnings globally or weaken existing unit/architecture tests.
+   - **Zero warnings & R8 release readiness**: `modules/app/build.gradle.kts` enforces `kotlinOptions { allWarningsAsErrors = true }` and Release R8 (`isMinifyEnabled = true`, `isShrinkResources = true`) with `modules/app/proguard-rules.pro`. Never disable warnings globally or weaken existing unit/architecture tests.
    - **Security invariants**: Preserve ZIP-slip path confinement, 1,000-entry / 50 MB per-entry / 250 MB total archive limits, UTF-8 BOM stripping, constant-time SHA-256 verification against `manifest.integrity` (rejecting unsigned stray files), Android Keystore AES-256-GCM bearer token encryption (`TokenCipher`), leaf certificate SHA-256 TLS pinning (`PinnedTlsCertificateVerifier`), `android:allowBackup="false"`, and `usesCleartextTraffic="false"`.
    - **Scoped changes & verification**: Run `gradle :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest`, `gradle :app:lintDirectDebug :app:lintPlayDebug`, `gradle :app:assembleDirectDebug :app:assembleDirectRelease`, and `gradle :app:bundlePlayRelease` (or `../scripts/master_script.ps1 a verify`) with 0 warnings and 0 failures before finishing.
 
@@ -40,17 +40,21 @@ Project-Andorid/
 ├── AGENTS.md                                # Android architecture, permanent invariants & agent directives (this file)
 ├── README.md                                # Companion overview, features & build quick start
 ├── docs/                                    # Architecture, UI/Specs, Sync/Packages & Build/Release documentation hub
-├── settings.gradle.kts                      # Single-module Gradle settings (:app)
-├── build.gradle.kts                         # Root plugin declarations (AGP, Kotlin, Compose, Serialization, KSP, Hilt)
+├── settings.gradle.kts                      # Single-module Gradle settings (:app -> modules/app)
+├── build.gradle.kts                         # Root plugins + centralized build/<module> output layout
 ├── gradle.properties                        # JVM & AndroidX build flags
 ├── gradle/
 │   └── libs.versions.toml                   # Version catalog (Compose BOM, Adaptive, Navigation, Room, Hilt, OkHttp, Coil 3, CameraX, ZXing)
-└── app/
-    ├── build.gradle.kts                     # :app config (compileSdk 35, minSdk 26, Java 21, allWarningsAsErrors, R8 Release)
-    ├── proguard-rules.pro                   # R8 rules for kotlinx.serialization, Room, OkHttp, Coil 3 SVG, CameraX/ZXing
-    ├── schemas/                             # Room exported schema JSONs
-    └── src/
-        ├── main/
+├── build/                                   # (gitignored) Centralized ephemeral Gradle build intermediates & reports
+├── artifacts/                               # (gitignored) Persistent deliverables: packages/ (.apk/.aab/.sha256) & native/jniLibs/
+└── modules/
+    └── app/
+        ├── build.gradle.kts                 # :app config (compileSdk 35, minSdk 26, Java 21, -Pmeloberry.abis, R8 Release, auto-mirror to artifacts/packages)
+        ├── proguard-rules.pro               # R8 rules for kotlinx.serialization, Room, OkHttp, Coil 3 SVG, CameraX/ZXing
+        ├── schemas/                         # Room exported schema JSONs
+        └── src/
+            ├── debug/res/values/strings.xml # Distinct "Meloberry Debug" label for side-by-side debug installs
+            ├── main/
         │   ├── AndroidManifest.xml          # Single-activity host, .mbypkg VIEW intent filter, FileProvider, allowBackup=false
         │   ├── res/                         # Resources, XML network security config, FileProvider paths
         │   └── java/com/meloberry/android/
@@ -135,11 +139,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/master_script.ps1
 
 ## Versioning Policy (Single SemVer Track: `MAJOR.MINOR.PATCH`)
 
-Meloberry Android tracks releases in `app/build.gradle.kts` (`versionName` and monotonically increasing `versionCode`):
+Meloberry Android tracks releases in `modules/app/build.gradle.kts` (`versionName` and monotonically increasing `versionCode`):
 
 | Source of Truth | **MAJOR (`X.0.0`)** — Breaking | **MINOR (`0.Y.0`)** — Feature | **PATCH (`0.0.Z`)** — Fix / Polish |
 | :--- | :--- | :--- | :--- |
-| `app/build.gradle.kts` | Breaking `.mbypkg` or LAN Sync wire-protocol bump, major UX redesign, or minSdk raise | New interactive content spec, offline analytics/sync capability, adaptive layout, or theme | Bug fix in importer, evaluator, TeX/Markdown renderer, LAN sync client, or Compose UI polish |
+| `modules/app/build.gradle.kts` | Breaking `.mbypkg` or LAN Sync wire-protocol bump, major UX redesign, or minSdk raise | New interactive content spec, offline analytics/sync capability, adaptive layout, or theme | Bug fix in importer, evaluator, TeX/Markdown renderer, LAN sync client, or Compose UI polish |
 
 **Release Strategy:**
 - Tag Android companion releases as `vX.Y.Z` (created automatically by `.github/workflows/auto-tag.yml` after `CI` passes on `main` whenever `versionName` increases). Every release must pass `testDebugUnitTest`, `lintDebug`, and R8-enabled `assembleRelease`.

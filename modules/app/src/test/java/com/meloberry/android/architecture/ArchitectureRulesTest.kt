@@ -10,13 +10,32 @@ import java.io.File
  */
 class ArchitectureRulesTest {
 
+    private val repoRoot: File by lazy {
+        var dir: File? = File(".").canonicalFile
+        while (dir != null) {
+            if (File(dir, "settings.gradle.kts").isFile) {
+                return@lazy dir
+            }
+            dir = dir.parentFile
+        }
+        error("Could not locate repository root (settings.gradle.kts) from working dir: ${File(".").absolutePath}")
+    }
+
+    private fun resolveModuleDir(name: String): File {
+        val grouped = File(repoRoot, "modules/$name")
+        if (grouped.isDirectory) return grouped
+        val legacy = File(repoRoot, name)
+        if (legacy.isDirectory) return legacy
+        error("Could not locate module '$name' under ${repoRoot.absolutePath}")
+    }
+
     private val mainSourceRoot: File by lazy {
-        val candidates = listOf(
-            File("src/main/java/com/meloberry/android"),
-            File("app/src/main/java/com/meloberry/android")
-        )
-        candidates.firstOrNull { it.exists() && it.isDirectory }
-            ?: error("Could not locate main Kotlin source root from working dir: ${File(".").absolutePath}")
+        val root = File(resolveModuleDir("app"), "src/main/java/com/meloberry/android")
+        if (root.exists() && root.isDirectory) {
+            root
+        } else {
+            error("Could not locate main Kotlin source root at ${root.absolutePath}")
+        }
     }
 
     private fun kotlinFilesIn(relativeDir: String? = null): List<File> {

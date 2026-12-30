@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "MeloberryAndroid"
 include(":app")
+project(":app").projectDir = file("modules/app")

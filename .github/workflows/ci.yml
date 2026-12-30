@@ -28,6 +28,7 @@ jobs:
         shell: bash
         run: |
           python3 - <<'PY'
+          import os
           import re
           import subprocess
           import sys
@@ -47,10 +48,12 @@ jobs:
               r"^\.gradle/",
               r"^\.kotlin/",
               r"(^|/)build/",
+              r"^artifacts/",
               r"^dist/",
               r"^\.idea/",
               r"\.iml$",
               r"^local\.properties$",
+              r"^keystore\.properties$",
               r"^captures/",
               r"^\.cxx/",
               r"\.keystore$",
@@ -61,6 +64,8 @@ jobs:
               r"\.pem$",
               r"\.apk$",
               r"\.aab$",
+              r"(^|/)libs/.*\.aar$",
+              r"(^|/)jniLibs/.*\.(so|h)$",
               r"(^|/)\.env(\..+)?$",
           ]
           compiled = [re.compile(pat) for pat in forbidden_patterns]
@@ -85,7 +90,12 @@ jobs:
                   )
               )
 
-          with open("app/build.gradle.kts", encoding="utf-8") as fh:
+          gradle_file = (
+              "modules/app/build.gradle.kts"
+              if os.path.isfile("modules/app/build.gradle.kts")
+              else "app/build.gradle.kts"
+          )
+          with open(gradle_file, encoding="utf-8") as fh:
               gradle_text = fh.read()
 
           name_match = re.search(r'(?m)^\s*versionName\s*=\s*"([^"]+)"', gradle_text)
@@ -96,11 +106,11 @@ jobs:
 
           if not version_name or not re.match(r"^\d+\.\d+\.\d+$", version_name):
               errors.append(
-                  f"Invalid versionName in app/build.gradle.kts: {version_name!r} (expected MAJOR.MINOR.PATCH)"
+                  f"Invalid versionName in {gradle_file}: {version_name!r} (expected MAJOR.MINOR.PATCH)"
               )
           if version_code is None or version_code < 1:
               errors.append(
-                  f"Invalid versionCode in app/build.gradle.kts: {version_code!r} (expected integer >= 1)"
+                  f"Invalid versionCode in {gradle_file}: {version_code!r} (expected integer >= 1)"
               )
 
           if errors:
@@ -147,5 +157,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: android-lint-report
-          path: app/build/reports/lint-results-*.html
+          path: build/app/reports/lint-results-*.html
           if-no-files-found: ignore

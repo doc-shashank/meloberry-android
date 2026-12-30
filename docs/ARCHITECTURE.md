@@ -7,7 +7,7 @@ Meloberry Android is an offline-first native Kotlin + Jetpack Compose companion 
 ## 1. Layer Topology & Dependency Matrix
 
 ```text
-app/src/main/java/com/meloberry/android/
+modules/app/src/main/java/com/meloberry/android/
 ├── MainActivity.kt               # Thin single-Activity host delegating theme & .mbypkg ACTION_VIEW URIs
 ├── MeloberryApplication.kt       # @HiltAndroidApp + Coil 3 SVG ImageLoader factory
 ├── di/                           # Hilt composition root (CoroutinesModule, DatabaseModule, RepositoryModule)
@@ -79,7 +79,7 @@ app/src/main/java/com/meloberry/android/
 
 ## 5. Automated Verification Suites
 
-`app/src/test/java/com/meloberry/android/` contains:
+`modules/app/src/test/java/com/meloberry/android/` contains:
 - `architecture/ArchitectureRulesTest.kt` — 11 static rules enforcing layer isolation, dispatcher injection, UDF state discipline, and main-safety.
 - `domain/usecase/` — Pure use-case orchestration tests.
 - `data/` — `MbypkgImporter`, `SpecPayload`, `LanSyncAndReview`, and `Default*Repository` tests.

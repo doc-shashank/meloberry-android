@@ -20,36 +20,58 @@
 ## Requirements
 
 - **Android device:** Android 8.0 (API 26) or newer.
-- **Building from source:**
+- **Building from source (v0.1.1 / `versionCode 2`):**
   - JDK 21
   - Android SDK 35 (Android 15)
-  - Android Studio (recommended) or a local Gradle installation
+  - Android Studio (recommended) or Gradle 8.13 on `PATH`
 
 ---
 
 ## Building and Testing
 
-Open this folder directly in **Android Studio**, or build from the command line using Gradle:
+The repository separates pure source code (`modules/`), centralized ephemeral Gradle caches/reports (`build/`), and persistent deliverables (`artifacts/`):
 
-```bash
-# Run unit tests
-gradle :app:testDebugUnitTest
-
-# Run Android lint checks
-gradle :app:lintDebug
-
-# Build a debug APK
-gradle :app:assembleDebug
+```text
+Project-Andorid/
+├── modules/app/          # Pure Kotlin/Compose Android app source (mapped as :app)
+├── build/                # (gitignored) Centralized Gradle intermediates, outputs & reports
+└── artifacts/            # (gitignored) Persistent outputs surviving `gradle clean`
+    ├── packages/         # Versioned .apk / .aab deliverables + .sha256 (+ optional mapping zips)
+    └── native/jniLibs/   # Optional external native .so drop-in directory (none required today)
 ```
 
-The built debug APK will be generated at `app/build/outputs/apk/debug/app-debug.apk`.
+Open this folder in **Android Studio**, or build from the command line using Gradle (or `../scripts/master_script.ps1`):
+
+```bash
+# 1. Slim single signed debug APK (direct flavor, arm64-v8a)
+gradle :app:assembleDirectDebug -Pmeloberry.abis=arm64-v8a
+
+# 2. Run unit & architecture tests (both flavors)
+gradle :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest
+
+# 3. Run Android lint checks
+gradle :app:lintDirectDebug :app:lintPlayDebug
+
+# 4. Full release builds (R8-minified Direct APK + Play App Bundle)
+gradle :app:assembleDirectRelease :app:bundlePlayRelease
+```
+
+Assembled packages are written under `build/app/outputs/` and automatically mirrored with versioned filenames into `artifacts/packages/` (e.g., `Meloberry-Android-v0.1.1-c2-direct-debug.apk`).
+
+**Release signing (optional):** Provide a gitignored `keystore.properties` at the repo root (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) or set `MELOBERRY_KEYSTORE_PATH`, `MELOBERRY_KEYSTORE_PASSWORD`, `MELOBERRY_KEY_ALIAS`, and `MELOBERRY_KEY_PASSWORD`. Without credentials, release builds succeed cleanly as unsigned packages.
+
+**Local disk-hygiene workflow (`../scripts/`):**
+- `..\scripts\master_script.ps1 a artifacts preset single-debug` — lock local defaults to `direct` + `debug` + `arm64-v8a`
+- `..\scripts\master_script.ps1 a stage` — build & stage a single signed debug APK + `.sha256` into `artifacts/packages/`
+- `..\scripts\master_script.ps1 a artifacts show` — inspect settings, disk footprint, and APK signature status
+- `..\scripts\master_script.ps1 closing android -GitGc` — wipe `build/` and `.kotlin/` caches while preserving `artifacts/`
 
 ---
 
 ## How the Project Is Organized
 
-- `app/src/main/java/com/meloberry/android/data/` — Local database (Room), `.mbypkg` package importer, theme settings, and encrypted local Wi-Fi sync.
-- `app/src/main/java/com/meloberry/android/ui/` — Screens built with Jetpack Compose and Material 3:
+- `modules/app/src/main/java/com/meloberry/android/data/` — Local database (Room), `.mbypkg` package importer, theme settings, and encrypted local Wi-Fi sync.
+- `modules/app/src/main/java/com/meloberry/android/ui/` — Screens built with Jetpack Compose and Material 3:
   - `library/` — Your saved study sessions and package import.
   - `player/` — Slide-by-slide study player, study timer, resume bookmarks, and progress recording.
   - `richtext/` — Native Markdown parser and math formula renderer.
@@ -57,7 +79,7 @@ The built debug APK will be generated at `app/build/outputs/apk/debug/app-debug.
   - `review/` — Review dashboard, charts, topic mastery, and exam targets.
   - `sync/` — QR pairing scanner and local Wi-Fi sync controls.
   - `theme/` — Berry, Light, Dark, and Paper themes.
-- `app/src/test/` — Unit tests covering package verification, Markdown/math parsing, question grading, study player logic, and LAN sync.
+- `modules/app/src/test/` — Unit tests covering package verification, Markdown/math parsing, question grading, study player logic, and LAN sync.
 
 ---
 
