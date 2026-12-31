@@ -67,8 +67,10 @@ fun MatchQuestionView(
             Color(0xFF7C3AED),
             Color(0xFF0891B2)
         )
-        val rightOptions = remember(question.id, payload.pairs, payload.distractors) {
-            (payload.pairs.map { it.right } + payload.distractors).distinct().sorted()
+        val rightOptions = remember(question.id, payload.pairs, payload.distractors, payload.shuffleBank) {
+            val combined = (payload.pairs.mapNotNull { it.right?.takeIf(String::isNotBlank) } +
+                payload.distractors.mapNotNull { it.text?.takeIf(String::isNotBlank) }).distinct()
+            if (payload.shuffleBank) combined.shuffled() else combined
         }
         val pairings = remember(question.id) { mutableStateMapOf<Int, String>() }
         var activeLeftId by remember(question.id) { mutableStateOf(payload.pairs.firstOrNull()?.pairId) }
@@ -82,6 +84,25 @@ fun MatchQuestionView(
                 Text(payload.title, style = MaterialTheme.typography.titleMedium, color = tokens.text)
             }
             Text("Tap an item on the left, then tap its match on the right.", style = MaterialTheme.typography.labelMedium, color = tokens.muted)
+
+            if (!payload.leftHeader.isNullOrBlank() || !payload.rightHeader.isNullOrBlank()) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        payload.leftHeader.orEmpty(),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.muted,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        payload.rightHeader.orEmpty(),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.muted,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -119,14 +140,14 @@ fun MatchQuestionView(
                                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                     )
                                 }
-                                Text(pair.left, style = MaterialTheme.typography.bodyMedium, color = tokens.text)
+                                Text(pair.left ?: "Item ${idx + 1}", style = MaterialTheme.typography.bodyMedium, color = tokens.text)
                             }
                         }
                     }
                 }
 
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rightOptions.forEach { rightText ->
+                    rightOptions.forEach { rightText: String ->
                         val linkedLeftPair = payload.pairs.indexOfFirst { pairings[it.pairId] == rightText }
                         val color = if (linkedLeftPair >= 0) badgePalette[linkedLeftPair % badgePalette.size] else tokens.border
                         Surface(

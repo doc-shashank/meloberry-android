@@ -118,7 +118,8 @@ data class QuestionPackageDto(
     val sourceWorkspaceId: String? = null,
     val sourceQuestionId: String? = null,
     val sourceRefKey: String? = null,
-    val stageIndex: Int = 0
+    val stageIndex: Int = 0,
+    val shuffleOptions: Boolean = false
 )
 
 @Serializable
@@ -126,7 +127,8 @@ data class OptionPackageDto(
     val index: Int,
     val text: String? = null,
     val imagePath: String? = null,
-    val isCorrect: Boolean = false
+    val isCorrect: Boolean = false,
+    val explanation: String? = null
 )
 
 @Serializable

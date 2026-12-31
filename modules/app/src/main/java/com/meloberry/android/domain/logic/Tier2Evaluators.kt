@@ -103,10 +103,14 @@ object ClassifyEvaluator {
         val bucketNames = payload.buckets.associateBy({ it.bucketId }, { it.name })
         val subResults = payload.items.map { item ->
             val assigned = itemToBucketAssignments[item.itemId]
-            val passed = assigned != null && assigned == item.bucketId
+            val passed = if (item.isDistractor) {
+                assigned == null
+            } else {
+                assigned != null && assigned == item.bucketId
+            }
             SubItemResultDto(
                 subItemId = "item_${item.itemId}",
-                label = item.text,
+                label = item.text ?: item.imagePath ?: "Item ${item.itemId}",
                 passed = passed,
                 selectedValue = assigned?.let { bucketNames[it] ?: it.toString() }
             )
@@ -121,18 +125,21 @@ object MatchEvaluator {
         payload: MatchPayload,
         leftPairIdToSelectedRight: Map<Int, String>
     ): Tier2Evaluation {
-        val distractorSet = payload.distractors.map { it.trim().lowercase() }.toSet()
+        val distractorSet = payload.distractors
+            .mapNotNull { (it.text ?: it.imagePath)?.trim()?.lowercase() }
+            .toSet()
         val selectedDistractors = mutableListOf<String>()
 
         val subResults = payload.pairs.map { pair ->
             val chosen = leftPairIdToSelectedRight[pair.pairId].orEmpty().trim()
-            val passed = chosen.isNotEmpty() && chosen.equals(pair.right.trim(), ignoreCase = true)
+            val expectedKey = (pair.right ?: pair.rightImagePath).orEmpty().trim()
+            val passed = chosen.isNotEmpty() && chosen.equals(expectedKey, ignoreCase = true)
             if (!passed && chosen.isNotEmpty() && chosen.lowercase() in distractorSet) {
                 selectedDistractors.add(chosen)
             }
             SubItemResultDto(
                 subItemId = "pair_${pair.pairId}",
-                label = pair.left,
+                label = pair.left ?: pair.leftImagePath ?: "Pair ${pair.pairId}",
                 passed = passed,
                 selectedValue = chosen.ifBlank { null }
             )
@@ -232,7 +239,8 @@ object DiffEvaluator {
     fun evaluateError(
         payload: DiffPayload,
         flaggedCells: Set<Pair<Int, Int>>,
-        selectedNoError: Boolean
+        selectedNoError: Boolean,
+        fixesByCell: Map<Pair<Int, Int>, String> = emptyMap()
     ): Tier2Evaluation {
         val errorCells = payload.specialCells.filter { it.isError }
         if (errorCells.isEmpty()) {
@@ -261,11 +269,17 @@ object DiffEvaluator {
         val subResults = errorCells.map { c ->
             val key = c.rowIndex to c.colIndex
             val hit = key in flaggedCells
+            val fixOk = if (!payload.requireFix) true else {
+                val rawFix = fixesByCell[key].orEmpty().trim()
+                c.corrections.orEmpty().any { expected ->
+                    FillBlankEvaluator.matchesAnswer(rawFix, expected.trim(), payload.fuzzy, payload.caseSensitive)
+                }
+            }
             SubItemResultDto(
                 subItemId = "cell_${c.rowIndex}_${c.colIndex}",
                 label = c.wrongText ?: "Row ${c.rowIndex + 1}, Col ${c.colIndex + 1}",
-                passed = hit,
-                selectedValue = if (hit) "flagged" else null
+                passed = hit && fixOk,
+                selectedValue = if (hit) (fixesByCell[key]?.ifBlank { null } ?: "flagged") else null
             )
         }
         val noFalsePositives = flaggedCells.all { it in errorKeySet }

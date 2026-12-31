@@ -1,7 +1,23 @@
 package com.meloberry.android.data.model
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.buildClassSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+
+@Serializable
+data class AssertionReasonCustomOptionPayload(
+    val code: String = "",
+    val label: String = ""
+)
 
 @Serializable
 data class AssertionReasonPayload(
@@ -9,7 +25,9 @@ data class AssertionReasonPayload(
     val reason: String = "",
     val answer: String = "a",
     val scheme: String = "classic5",
-    val explanation: String? = null
+    val explanation: String? = null,
+    val imagePath: String? = null,
+    val customOptions: List<AssertionReasonCustomOptionPayload>? = null
 )
 
 @Serializable
@@ -21,8 +39,10 @@ data class ClassifyBucketPayload(
 @Serializable
 data class ClassifyItemPayload(
     val itemId: Int,
-    val bucketId: Int,
-    val text: String = ""
+    val bucketId: Int? = null,
+    val text: String? = null,
+    val imagePath: String? = null,
+    val isDistractor: Boolean = false
 )
 
 @Serializable
@@ -30,7 +50,8 @@ data class ClassifyPayload(
     val title: String? = null,
     val buckets: List<ClassifyBucketPayload> = emptyList(),
     val items: List<ClassifyItemPayload> = emptyList(),
-    val explanation: String? = null
+    val explanation: String? = null,
+    val shuffleBank: Boolean = true
 )
 
 @Serializable
@@ -64,7 +85,8 @@ data class DiffSpecialCellPayload(
     val blankAnswers: List<String>? = null,
     val isError: Boolean = false,
     val wrongText: String? = null,
-    val corrections: List<String>? = null
+    val corrections: List<String>? = null,
+    val blankSlots: List<FillBlankSlotPayload>? = null
 )
 
 @Serializable
@@ -79,7 +101,11 @@ data class DiffPayload(
     val alignments: List<String> = emptyList(),
     val rows: List<List<String>> = emptyList(),
     val specialCells: List<DiffSpecialCellPayload> = emptyList(),
-    val explanation: String? = null
+    val explanation: String? = null,
+    val placeholder: String? = null,
+    val distractors: List<String>? = null,
+    val requireFix: Boolean = false,
+    val shuffleBank: Boolean = true
 )
 
 @Serializable
@@ -94,22 +120,54 @@ data class FillBlankPayload(
     val blanks: List<FillBlankSlotPayload> = emptyList(),
     val fuzzy: Boolean = true,
     val caseSensitive: Boolean = false,
-    val explanation: String? = null
+    val explanation: String? = null,
+    val placeholder: String? = null,
+    val imagePath: String? = null
 )
 
 @Serializable
 data class MatchPairPayload(
     val pairId: Int,
-    val left: String = "",
-    val right: String = ""
+    val left: String? = null,
+    val right: String? = null,
+    val leftImagePath: String? = null,
+    val rightImagePath: String? = null
 )
+
+@Serializable(with = MatchDistractorSerializer::class)
+data class MatchDistractorPayload(
+    val text: String? = null,
+    val imagePath: String? = null
+)
+
+object MatchDistractorSerializer : KSerializer<MatchDistractorPayload> {
+    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("MatchDistractorPayload")
+    override fun deserialize(decoder: Decoder): MatchDistractorPayload {
+        val jsonDecoder = decoder as? JsonDecoder
+            ?: return MatchDistractorPayload(text = decoder.decodeString())
+        return when (val element = jsonDecoder.decodeJsonElement()) {
+            is JsonPrimitive -> MatchDistractorPayload(text = element.contentOrNull)
+            is JsonObject -> MatchDistractorPayload(
+                text = element["text"]?.jsonPrimitive?.contentOrNull,
+                imagePath = element["imagePath"]?.jsonPrimitive?.contentOrNull
+            )
+            else -> MatchDistractorPayload()
+        }
+    }
+    override fun serialize(encoder: Encoder, value: MatchDistractorPayload) {
+        encoder.encodeString(value.text.orEmpty())
+    }
+}
 
 @Serializable
 data class MatchPayload(
     val title: String? = null,
     val pairs: List<MatchPairPayload> = emptyList(),
-    val distractors: List<String> = emptyList(),
-    val explanation: String? = null
+    val distractors: List<MatchDistractorPayload> = emptyList(),
+    val explanation: String? = null,
+    val leftHeader: String? = null,
+    val rightHeader: String? = null,
+    val shuffleBank: Boolean = true
 )
 
 @Serializable
@@ -124,7 +182,10 @@ data class MechanismStepPayload(
 data class MechanismPayload(
     val title: String? = null,
     val steps: List<MechanismStepPayload> = emptyList(),
-    val explanation: String? = null
+    val explanation: String? = null,
+    val imagePath: String? = null,
+    val showTargetCount: Boolean = false,
+    val shuffleBank: Boolean = true
 )
 
 @Serializable
@@ -136,7 +197,9 @@ data class NumericPayload(
     val unit: String? = null,
     val placeholder: String? = null,
     val imagePath: String? = null,
-    val explanation: String? = null
+    val explanation: String? = null,
+    val unitAliases: List<String>? = null,
+    val imagePosition: String = "above"
 )
 
 @Serializable
@@ -163,7 +226,9 @@ data class RelabelPayload(
     val fuzzy: Boolean = true,
     val caseSensitive: Boolean = false,
     val explanation: String? = null,
-    val avoidRects: List<List<Double>>? = null
+    val avoidRects: List<List<Double>>? = null,
+    val uniformMaskWidth: Boolean = false,
+    val shuffleBank: Boolean = true
 )
 
 @Serializable

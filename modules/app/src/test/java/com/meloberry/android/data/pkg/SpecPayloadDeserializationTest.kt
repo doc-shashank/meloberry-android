@@ -46,7 +46,7 @@ class SpecPayloadDeserializationTest {
             """{"title":"Enzymes","pairs":[{"pairId":1,"left":"Hexokinase","right":"Glycolysis"}],"distractors":["Urea"],"explanation":null}"""
         )
         assertEquals("Hexokinase", match.pairs[0].left)
-        assertEquals(listOf("Urea"), match.distractors)
+        assertEquals(listOf("Urea"), match.distractors.map { it.text })
 
         val mech = parser.parseMechanism(
             """{"title":"RAAS","steps":[{"stepId":1,"orderGroup":1,"text":"Renin release","isDistractor":false},{"stepId":2,"orderGroup":0,"text":"Insulin surge","isDistractor":true}],"explanation":null}"""

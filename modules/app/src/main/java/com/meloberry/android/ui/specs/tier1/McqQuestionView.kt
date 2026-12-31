@@ -48,7 +48,10 @@ fun McqQuestionView(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalMeloberryColors.current
-    val options = remember(question.options) { question.options.sortedBy { it.index } }
+    val options = remember(question.id, question.options, question.shuffleOptions) {
+        val sorted = question.options.sortedBy { it.index }
+        if (question.shuffleOptions) sorted.shuffled() else sorted
+    }
     var selected by remember(question.id) { mutableStateOf(setOf<Int>()) }
     var evaluation by remember(question.id) { mutableStateOf<McqEvaluation?>(null) }
     var checkAttempts by remember(question.id) { mutableIntStateOf(0) }
@@ -94,7 +97,7 @@ fun McqQuestionView(
                                 selected = if (question.isMultiCorrect) {
                                     if (isSelected) selected - option.index else selected + option.index
                                 } else {
-                                    setOf(option.index)
+                                    if (isSelected) emptySet() else setOf(option.index)
                                 }
                             },
                         shape = RoundedCornerShape(12.dp),
@@ -115,7 +118,7 @@ fun McqQuestionView(
                             } else {
                                 RadioButton(
                                     selected = isSelected,
-                                    onClick = { selected = setOf(option.index) }
+                                    onClick = { selected = if (isSelected) emptySet() else setOf(option.index) }
                                 )
                             }
                             Spacer(modifier = Modifier.width(6.dp))
@@ -138,6 +141,12 @@ fun McqQuestionView(
                                             .heightIn(max = 180.dp)
                                             .clip(RoundedCornerShape(8.dp)),
                                         contentScale = ContentScale.Fit
+                                    )
+                                }
+                                if (checked && !option.explanation.isNullOrBlank()) {
+                                    MeloberryMarkdownText(
+                                        markdown = option.explanation,
+                                        baseStyle = MaterialTheme.typography.bodySmall.copy(color = tokens.muted)
                                     )
                                 }
                             }

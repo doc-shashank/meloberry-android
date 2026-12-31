@@ -62,8 +62,14 @@ fun NumericQuestionView(
 
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             QuestionKindBadge("Numeric")
+            val imageBelow = payload.imagePosition.equals("below", ignoreCase = true)
+            if (!imageBelow) {
+                QuestionPromptImage(resolvedAssetPaths, payload.imagePath ?: question.promptImagePath)
+            }
             MeloberryMarkdownText(markdown = payload.prompt.ifBlank { question.promptText.orEmpty() })
-            QuestionPromptImage(resolvedAssetPaths, payload.imagePath ?: question.promptImagePath)
+            if (imageBelow) {
+                QuestionPromptImage(resolvedAssetPaths, payload.imagePath ?: question.promptImagePath)
+            }
 
             OutlinedTextField(
                 value = rawInput,

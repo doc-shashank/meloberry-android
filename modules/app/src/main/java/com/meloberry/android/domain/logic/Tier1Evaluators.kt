@@ -133,6 +133,14 @@ object AssertionReasonEvaluator {
             else -> classic5
         }
 
+    fun choicesForPayload(payload: AssertionReasonPayload): List<AssertionReasonChoice> {
+        val custom = payload.customOptions
+        if (!custom.isNullOrEmpty()) {
+            return custom.map { AssertionReasonChoice(it.code, it.label) }
+        }
+        return choicesForScheme(payload.scheme)
+    }
+
     fun evaluate(payload: AssertionReasonPayload, selectedChoice: String): AssertionReasonEvaluation {
         val expected = payload.answer.trim().lowercase()
         val chosen = selectedChoice.trim().lowercase()
@@ -151,7 +159,17 @@ data class NumericEvaluation(
 
 object NumericEvaluator {
     fun evaluate(payload: NumericPayload, rawInput: String): NumericEvaluation {
-        val cleaned = rawInput.trim().replace(",", "")
+        var cleaned = rawInput.trim().replace(",", "")
+        val allUnits = buildList {
+            payload.unit?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+            payload.unitAliases?.mapNotNull { it.trim().takeIf { u -> u.isNotEmpty() } }?.let { addAll(it) }
+        }.sortedByDescending { it.length }
+        for (u in allUnits) {
+            if (cleaned.endsWith(u, ignoreCase = true)) {
+                cleaned = cleaned.dropLast(u.length).trim()
+                break
+            }
+        }
         val parsed = cleaned.toDoubleOrNull()
             ?: return NumericEvaluation(isValidNumber = false, isCorrect = false, parsedValue = null)
         if (!parsed.isFinite()) {

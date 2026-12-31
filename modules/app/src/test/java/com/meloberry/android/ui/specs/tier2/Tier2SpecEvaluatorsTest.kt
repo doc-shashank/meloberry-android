@@ -6,6 +6,7 @@ import com.meloberry.android.data.model.ClassifyPayload
 import com.meloberry.android.data.model.DiagramHotspotPayload
 import com.meloberry.android.data.model.DiffPayload
 import com.meloberry.android.data.model.DiffSpecialCellPayload
+import com.meloberry.android.data.model.MatchDistractorPayload
 import com.meloberry.android.data.model.MatchPairPayload
 import com.meloberry.android.data.model.MatchPayload
 import com.meloberry.android.data.model.MechanismPayload
@@ -108,7 +109,7 @@ class Tier2SpecEvaluatorsTest {
                 MatchPairPayload(1, "Hexokinase", "Glycolysis"),
                 MatchPairPayload(2, "Rubisco", "Calvin cycle")
             ),
-            distractors = listOf("Urea cycle")
+            distractors = listOf(MatchDistractorPayload(text = "Urea cycle"))
         )
 
         val pass = MatchEvaluator.evaluate(payload, mapOf(1 to "Glycolysis", 2 to "Calvin cycle"))

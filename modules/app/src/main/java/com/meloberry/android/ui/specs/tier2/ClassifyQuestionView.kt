@@ -60,20 +60,29 @@ fun ClassifyQuestionView(
             return@Card
         }
 
+        val orderedItems = remember(question.id, payload.items, payload.shuffleBank) {
+            if (payload.shuffleBank) payload.items.shuffled() else payload.items
+        }
         val assignments = remember(question.id) { mutableStateMapOf<Int, Int>() }
         var selectedItemId by remember(question.id) { mutableStateOf<Int?>(null) }
         var evaluation by remember(question.id) { mutableStateOf<Tier2Evaluation?>(null) }
         var checkAttempts by remember(question.id) { mutableIntStateOf(0) }
         var firstTryCorrect by remember(question.id) { mutableStateOf<Boolean?>(null) }
 
-        val unassigned = payload.items.filter { it.itemId !in assignments }
+        val unassigned = orderedItems.filter { it.itemId !in assignments }
+        val hasDistractors = payload.items.any { it.isDistractor || it.bucketId == null }
 
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             QuestionKindBadge("Classify")
             if (!payload.title.isNullOrBlank()) {
                 Text(payload.title, style = MaterialTheme.typography.titleMedium, color = tokens.text)
             }
-            Text("Tap an item chip, then tap its category bucket.", style = MaterialTheme.typography.labelMedium, color = tokens.muted)
+            Text(
+                if (hasDistractors) "Tap an item chip, then tap its category bucket (leave distractors unsorted)."
+                else "Tap an item chip, then tap its category bucket.",
+                style = MaterialTheme.typography.labelMedium,
+                color = tokens.muted
+            )
 
             if (unassigned.isNotEmpty()) {
                 FlowRow(
@@ -83,8 +92,8 @@ fun ClassifyQuestionView(
                     unassigned.forEach { item ->
                         FilterChip(
                             selected = selectedItemId == item.itemId,
-                            onClick = { selectedItemId = item.itemId },
-                            label = { Text(item.text) }
+                            onClick = { selectedItemId = if (selectedItemId == item.itemId) null else item.itemId },
+                            label = { Text(item.text ?: "Item ${item.itemId}") }
                         )
                     }
                 }
@@ -92,7 +101,7 @@ fun ClassifyQuestionView(
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 payload.buckets.forEach { bucket ->
-                    val bucketItems = payload.items.filter { assignments[it.itemId] == bucket.bucketId }
+                    val bucketItems = orderedItems.filter { assignments[it.itemId] == bucket.bucketId }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
@@ -132,7 +141,7 @@ fun ClassifyQuestionView(
                                             onClick = { assignments.remove(item.itemId) }
                                         ) {
                                             Text(
-                                                "${item.text} ×",
+                                                "${item.text ?: "Item ${item.itemId}"} ×",
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 color = tokens.text

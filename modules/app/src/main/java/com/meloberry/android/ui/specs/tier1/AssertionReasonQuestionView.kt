@@ -59,7 +59,7 @@ fun AssertionReasonQuestionView(
             return@Card
         }
 
-        val choices = remember(payload.scheme) { AssertionReasonEvaluator.choicesForScheme(payload.scheme) }
+        val choices = remember(payload.scheme, payload.customOptions) { AssertionReasonEvaluator.choicesForPayload(payload) }
         var selectedCode by remember(question.id) { mutableStateOf<String?>(null) }
         var evaluation by remember(question.id) { mutableStateOf<AssertionReasonEvaluation?>(null) }
         var checkAttempts by remember(question.id) { mutableIntStateOf(0) }
@@ -106,7 +106,7 @@ fun AssertionReasonQuestionView(
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { selectedCode = choice.code },
+                            .clickable { selectedCode = if (isSelected) null else choice.code },
                         shape = RoundedCornerShape(10.dp),
                         color = if (isSelected) tokens.selectSoft else tokens.background,
                         border = BorderStroke(1.dp, border)
@@ -115,7 +115,7 @@ fun AssertionReasonQuestionView(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            RadioButton(selected = isSelected, onClick = { selectedCode = choice.code })
+                            RadioButton(selected = isSelected, onClick = { selectedCode = if (isSelected) null else choice.code })
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = "(${choice.code.uppercase()}) ${choice.label}",
