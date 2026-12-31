@@ -12,12 +12,15 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -57,20 +60,44 @@ fun SpotErrorQuestionView(
             return@Card
         }
 
-        var selectedSpan by remember(question.id) { mutableStateOf<Int?>(null) }
+        val candidateSegments = remember(payload.segments) {
+            payload.segments.filter { (it.isCandidate || it.isError) && it.spanIndex != null }
+        }
+        val assembledStatement = remember(payload.segments, payload.text) {
+            if (payload.segments.isNotEmpty()) {
+                payload.segments.joinToString(separator = "") { seg ->
+                    if (seg.isCandidate || seg.isError) "**${seg.text}**" else seg.text
+                }
+            } else {
+                payload.text
+            }
+        }
+
+        var selectedSpans by remember(question.id) { mutableStateOf(setOf<Int>()) }
         var selectedNoError by remember(question.id) { mutableStateOf(false) }
-        var fixText by remember(question.id) { mutableStateOf("") }
+        val fixesBySpan = remember(question.id) { mutableStateMapOf<Int, String>() }
         var evaluation by remember(question.id) { mutableStateOf<SpotErrorEvaluation?>(null) }
         var checkAttempts by remember(question.id) { mutableIntStateOf(0) }
         var firstTryCorrect by remember(question.id) { mutableStateOf<Boolean?>(null) }
 
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             QuestionKindBadge("Spot the Error")
-            MeloberryMarkdownText(markdown = payload.text)
             QuestionPromptImage(resolvedAssetPaths, payload.imagePath ?: question.promptImagePath)
 
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = tokens.background,
+                border = BorderStroke(1.dp, tokens.border)
+            ) {
+                MeloberryMarkdownText(
+                    markdown = assembledStatement,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+
             Text(
-                "Tap the erroneous phrase below${if (payload.allowNoError) " or choose No Error" else ""}:",
+                "Tap all erroneous phrase(s) below${if (payload.allowNoError) " or choose No Error" else ""}:",
                 style = MaterialTheme.typography.labelMedium,
                 color = tokens.muted
             )
@@ -79,14 +106,33 @@ fun SpotErrorQuestionView(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                payload.segments.filter { it.isCandidate || it.isError }.forEach { seg ->
-                    val isSelected = !selectedNoError && selectedSpan == seg.spanIndex
+                candidateSegments.forEach { seg ->
+                    val spanIdx = seg.spanIndex ?: return@forEach
+                    val isSelected = !selectedNoError && spanIdx in selectedSpans
+                    val eval = evaluation
+                    val borderColor = when {
+                        eval == null -> if (isSelected) tokens.select else tokens.border
+                        seg.isError && isSelected && (eval.fixMatchedBySpan[spanIdx] != false) -> tokens.ok
+                        seg.isError && !isSelected -> tokens.warn
+                        isSelected -> tokens.bad
+                        else -> tokens.border
+                    }
                     FilterChip(
                         selected = isSelected,
                         onClick = {
                             selectedNoError = false
-                            selectedSpan = seg.spanIndex
+                            selectedSpans = if (spanIdx in selectedSpans) {
+                                selectedSpans - spanIdx
+                            } else {
+                                selectedSpans + spanIdx
+                            }
                         },
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = isSelected,
+                            borderColor = borderColor,
+                            selectedBorderColor = borderColor
+                        ),
                         label = { Text(seg.text) }
                     )
                 }
@@ -94,27 +140,41 @@ fun SpotErrorQuestionView(
                     FilterChip(
                         selected = selectedNoError,
                         onClick = {
-                            selectedNoError = true
-                            selectedSpan = null
+                            selectedNoError = !selectedNoError
+                            if (selectedNoError) selectedSpans = emptySet()
                         },
                         label = { Text("No Error") }
                     )
                 }
             }
 
-            if (payload.requireFix && !selectedNoError && selectedSpan != null) {
-                OutlinedTextField(
-                    value = fixText,
-                    onValueChange = { fixText = it },
-                    label = { Text("Enter correction") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+            if (payload.requireFix && !selectedNoError && selectedSpans.isNotEmpty()) {
+                val orderedSelected = selectedSpans.sorted()
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    orderedSelected.forEach { spanIdx ->
+                        val seg = candidateSegments.firstOrNull { it.spanIndex == spanIdx }
+                        val fixFailed = evaluation != null && evaluation?.fixMatchedBySpan?.get(spanIdx) == false
+                        OutlinedTextField(
+                            value = fixesBySpan[spanIdx].orEmpty(),
+                            onValueChange = { fixesBySpan[spanIdx] = it },
+                            label = { Text("Correction for \"${seg?.text ?: "#$spanIdx"}\"") },
+                            placeholder = { Text("Type the corrected wording...") },
+                            singleLine = true,
+                            isError = fixFailed,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
             }
 
             Button(
                 onClick = {
-                    val eval = SpotErrorEvaluator.evaluate(payload, selectedSpan, selectedNoError, fixText)
+                    val eval = SpotErrorEvaluator.evaluate(
+                        payload = payload,
+                        selectedSpans = selectedSpans,
+                        selectedNoError = selectedNoError,
+                        fixesBySpan = fixesBySpan.toMap()
+                    )
                     checkAttempts++
                     if (firstTryCorrect == null) firstTryCorrect = eval.isCorrect
                     evaluation = eval
@@ -122,22 +182,27 @@ fun SpotErrorQuestionView(
                         baseTelemetryRecord(slide, question, "spot-error").copy(
                             checkAttempts = checkAttempts,
                             firstTryCorrect = firstTryCorrect,
-                            isCorrect = eval.isCorrect
+                            isCorrect = eval.isCorrect,
+                            subItemResults = eval.subItemResults
                         )
                     )
                 },
-                enabled = selectedNoError || selectedSpan != null
+                enabled = selectedNoError || selectedSpans.isNotEmpty()
             ) {
                 Text(if (evaluation == null) "Check Answer" else "Check Again")
             }
 
             evaluation?.let { eval ->
-                val errorSeg = payload.segments.firstOrNull { it.spanIndex == eval.errorSpanIndex }
+                val errorSummary = candidateSegments
+                    .filter { it.isError }
+                    .joinToString("; ") { seg ->
+                        val fix = seg.corrections?.takeIf { it.isNotEmpty() }?.joinToString(" / ")
+                        if (fix != null) "\"${seg.text}\" → $fix" else "\"${seg.text}\""
+                    }
                 val headline = when {
                     eval.isCorrect -> "Correct!"
                     payload.noError -> "There is no error in this statement."
-                    errorSeg != null && !errorSeg.corrections.isNullOrEmpty() ->
-                        "Error: \"${errorSeg.text}\" → ${errorSeg.corrections.joinToString(" / ")}"
+                    errorSummary.isNotBlank() -> "Corrections: $errorSummary"
                     else -> "Try inspecting the highlighted phrases again."
                 }
                 FeedbackAndExplanationCard(

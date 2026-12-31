@@ -3,6 +3,7 @@ package com.meloberry.android.ui.specs.tier1
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,6 +41,7 @@ import com.meloberry.android.ui.theme.LocalMeloberryColors
 fun AssertionReasonQuestionView(
     slide: PlayableSlide.QuestionSlide,
     question: QuestionPackageDto,
+    resolvedAssetPaths: Map<String, String>,
     onRecordOutcome: (SlideTelemetryRecord) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -59,7 +61,9 @@ fun AssertionReasonQuestionView(
             return@Card
         }
 
-        val choices = remember(payload.scheme, payload.customOptions) { AssertionReasonEvaluator.choicesForPayload(payload) }
+        val choices = remember(payload.scheme, payload.customOptions) {
+            AssertionReasonEvaluator.choicesForPayload(payload)
+        }
         var selectedCode by remember(question.id) { mutableStateOf<String?>(null) }
         var evaluation by remember(question.id) { mutableStateOf<AssertionReasonEvaluation?>(null) }
         var checkAttempts by remember(question.id) { mutableIntStateOf(0) }
@@ -67,6 +71,7 @@ fun AssertionReasonQuestionView(
 
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             QuestionKindBadge("Assertion & Reason")
+            QuestionPromptImage(resolvedAssetPaths, payload.imagePath ?: question.promptImagePath)
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -75,7 +80,12 @@ fun AssertionReasonQuestionView(
                 border = BorderStroke(1.dp, tokens.border)
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("ASSERTION (A)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = tokens.accent)
+                    Text(
+                        "ASSERTION (A)",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.accent
+                    )
                     MeloberryMarkdownText(markdown = payload.assertion)
                 }
             }
@@ -87,16 +97,21 @@ fun AssertionReasonQuestionView(
                 border = BorderStroke(1.dp, tokens.border)
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("REASON (R)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = tokens.select)
+                    Text(
+                        "REASON (R)",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.select
+                    )
                     MeloberryMarkdownText(markdown = payload.reason)
                 }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 choices.forEach { choice ->
-                    val isSelected = selectedCode == choice.code
+                    val isSelected = selectedCode.equals(choice.code, ignoreCase = true)
                     val checked = evaluation != null
-                    val isExpected = evaluation?.expectedCode == choice.code
+                    val isExpected = evaluation?.expectedCode.equals(choice.code, ignoreCase = true)
                     val border = when {
                         checked && isExpected -> tokens.ok
                         checked && isSelected && !isExpected -> tokens.bad
@@ -115,14 +130,18 @@ fun AssertionReasonQuestionView(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            RadioButton(selected = isSelected, onClick = { selectedCode = if (isSelected) null else choice.code })
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "(${choice.code.uppercase()}) ${choice.label}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = tokens.text,
-                                modifier = Modifier.weight(1f)
+                            RadioButton(
+                                selected = isSelected,
+                                onClick = { selectedCode = if (isSelected) null else choice.code }
                             )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Box(modifier = Modifier.weight(1f)) {
+                                MeloberryMarkdownText(
+                                    markdown = choice.label,
+                                    baseStyle = MaterialTheme.typography.bodyMedium,
+                                    textColor = tokens.text
+                                )
+                            }
                         }
                     }
                 }
@@ -135,8 +154,8 @@ fun AssertionReasonQuestionView(
                     checkAttempts++
                     if (firstTryCorrect == null) firstTryCorrect = eval.isCorrect
                     evaluation = eval
-                    val chosenIdx = choices.indexOfFirst { it.code == code }
-                    val expectedIdx = choices.indexOfFirst { it.code == eval.expectedCode }
+                    val chosenIdx = choices.indexOfFirst { it.code.equals(code, ignoreCase = true) }
+                    val expectedIdx = choices.indexOfFirst { it.code.equals(eval.expectedCode, ignoreCase = true) }
                     onRecordOutcome(
                         baseTelemetryRecord(slide, question, "assertion-reason").copy(
                             checkAttempts = checkAttempts,
@@ -153,9 +172,17 @@ fun AssertionReasonQuestionView(
             }
 
             evaluation?.let { eval ->
+                val expectedChoice = choices.firstOrNull { it.code.equals(eval.expectedCode, ignoreCase = true) }
+                val headline = if (eval.isCorrect) {
+                    "Correct!"
+                } else if (expectedChoice != null) {
+                    "Correct option: ${expectedChoice.label}"
+                } else {
+                    "Incorrect — review the highlighted option."
+                }
                 FeedbackAndExplanationCard(
                     isCorrect = eval.isCorrect,
-                    headline = if (eval.isCorrect) "Correct!" else "Expected (${eval.expectedCode.uppercase()}).",
+                    headline = headline,
                     explanation = payload.explanation ?: question.explanation
                 )
             }

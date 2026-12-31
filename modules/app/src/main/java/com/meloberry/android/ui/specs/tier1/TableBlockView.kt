@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.meloberry.android.data.model.ArticleBlockPackageDto
 import com.meloberry.android.data.model.SpecPayloadParser
+import com.meloberry.android.domain.logic.TableColumnHelper
 import com.meloberry.android.ui.richtext.MeloberryMarkdownText
 import com.meloberry.android.ui.theme.LocalMeloberryColors
 
@@ -71,9 +72,12 @@ fun TableBlockView(
                 )
             }
 
-            if (payload.hideableCols.isNotEmpty()) {
+            val hideableIndices = remember(payload.hideableCols, payload.headers.size) {
+                TableColumnHelper.resolveHideableColumnIndices(payload.hideableCols, payload.headers.size)
+            }
+            if (hideableIndices.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(payload.hideableCols.filter { it in payload.headers.indices }) { colIdx ->
+                    items(hideableIndices) { colIdx ->
                         val isHidden = colIdx in hiddenCols
                         FilterChip(
                             selected = !isHidden,

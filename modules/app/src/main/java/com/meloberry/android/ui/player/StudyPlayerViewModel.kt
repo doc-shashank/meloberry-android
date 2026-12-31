@@ -4,6 +4,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
+import com.meloberry.android.domain.logic.CaseStudyTelemetryBuilder
+import com.meloberry.android.domain.logic.QuestionKindNormalizer
 import com.meloberry.android.domain.logic.StudyTimerTracker
 import com.meloberry.android.domain.model.LoadedStudySession
 import com.meloberry.android.domain.model.PlayableSlide
@@ -38,7 +40,7 @@ class StudyPlayerViewModel @Inject constructor(
     val uiState: StateFlow<StudyPlayerUiState> = _uiState.asStateFlow()
 
     private val timerTracker = StudyTimerTracker()
-    private val recordedOutcomes = mutableMapOf<Int, SlideTelemetryRecord>()
+    private val recordedOutcomes = mutableMapOf<Pair<Int, String>, SlideTelemetryRecord>()
 
     private var loadedSession: LoadedStudySession? = null
     private var startedAtUtc: String = Instant.now().toString()
@@ -125,7 +127,7 @@ class StudyPlayerViewModel @Inject constructor(
 
     fun recordSlideOutcome(record: SlideTelemetryRecord) {
         timerTracker.onUserInteraction()
-        recordedOutcomes[record.slideIndex] = record
+        recordedOutcomes[record.slideIndex to record.id] = record
     }
 
     fun completeSession() {
@@ -135,54 +137,68 @@ class StudyPlayerViewModel @Inject constructor(
         val metricsMap = timerTracker.getAllMetrics()
         val completedAt = Instant.now().toString()
 
-        val records = slides.map { slide ->
-            val m = metricsMap[slide.slideIndex] ?: SlideTimerMetrics()
-            val recorded = recordedOutcomes[slide.slideIndex]
-            when (slide) {
-                is PlayableSlide.ArticleSlide -> SlideTelemetryRecord(
-                    slideIndex = slide.slideIndex,
-                    id = slide.componentId,
-                    kind = "article",
-                    activeTimeSpentMs = m.activeTimeSpentMs,
-                    idlePausedMs = m.idlePausedMs,
-                    visitedCount = m.visitedCount,
-                    refKey = slide.refKey,
-                    componentId = slide.componentId,
-                    topicTitle = slide.title
-                )
-                is PlayableSlide.QuestionSlide -> (recorded ?: SlideTelemetryRecord(
-                    slideIndex = slide.slideIndex,
-                    id = slide.question.id,
-                    kind = slide.question.questionType.lowercase(),
-                    activeTimeSpentMs = m.activeTimeSpentMs,
-                    idlePausedMs = m.idlePausedMs,
-                    visitedCount = m.visitedCount,
-                    refKey = slide.question.refKey,
-                    componentId = slide.componentId,
-                    topicTitle = slide.componentTitle,
-                    sourceWorkspaceId = slide.question.sourceWorkspaceId,
-                    sourceQuestionId = slide.question.sourceQuestionId,
-                    sourceRefKey = slide.question.sourceRefKey
-                )).copy(
-                    activeTimeSpentMs = m.activeTimeSpentMs,
-                    idlePausedMs = m.idlePausedMs,
-                    visitedCount = m.visitedCount
-                )
-                is PlayableSlide.CaseStudySlide -> (recorded ?: SlideTelemetryRecord(
-                    slideIndex = slide.slideIndex,
-                    id = slide.componentId,
-                    kind = "case",
-                    activeTimeSpentMs = m.activeTimeSpentMs,
-                    idlePausedMs = m.idlePausedMs,
-                    visitedCount = m.visitedCount,
-                    refKey = slide.refKey,
-                    componentId = slide.componentId,
-                    topicTitle = slide.title
-                )).copy(
-                    activeTimeSpentMs = m.activeTimeSpentMs,
-                    idlePausedMs = m.idlePausedMs,
-                    visitedCount = m.visitedCount
-                )
+        var leafIndex = 0
+        val records = buildList {
+            for (slide in slides) {
+                val m = metricsMap[slide.slideIndex] ?: SlideTimerMetrics()
+                when (slide) {
+                    is PlayableSlide.ArticleSlide -> {
+                        add(
+                            SlideTelemetryRecord(
+                                slideIndex = leafIndex++,
+                                id = slide.componentId,
+                                kind = "article",
+                                activeTimeSpentMs = m.activeTimeSpentMs,
+                                idlePausedMs = m.idlePausedMs,
+                                visitedCount = m.visitedCount,
+                                refKey = slide.refKey,
+                                componentId = slide.componentId,
+                                topicTitle = slide.title
+                            )
+                        )
+                    }
+                    is PlayableSlide.QuestionSlide -> {
+                        val recorded = recordedOutcomes[slide.slideIndex to slide.question.id]
+                        val canonicalKind = QuestionKindNormalizer.toCanonicalKind(slide.question.questionType)
+                        add(
+                            (recorded ?: SlideTelemetryRecord(
+                                slideIndex = leafIndex,
+                                id = slide.question.id,
+                                kind = canonicalKind,
+                                activeTimeSpentMs = m.activeTimeSpentMs,
+                                idlePausedMs = m.idlePausedMs,
+                                visitedCount = m.visitedCount,
+                                refKey = slide.question.refKey,
+                                componentId = slide.componentId,
+                                topicTitle = slide.componentTitle,
+                                sourceWorkspaceId = slide.question.sourceWorkspaceId,
+                                sourceQuestionId = slide.question.sourceQuestionId,
+                                sourceRefKey = slide.question.sourceRefKey
+                            )).copy(
+                                slideIndex = leafIndex++,
+                                kind = canonicalKind,
+                                activeTimeSpentMs = m.activeTimeSpentMs,
+                                idlePausedMs = m.idlePausedMs,
+                                visitedCount = m.visitedCount
+                            )
+                        )
+                    }
+                    is PlayableSlide.CaseStudySlide -> {
+                        val subMap = recordedOutcomes.entries
+                            .filter { (key, _) -> key.first == slide.slideIndex }
+                            .associate { (key, value) -> key.second to value }
+                        val leafRecords = CaseStudyTelemetryBuilder.buildLeafRecords(
+                            slide = slide,
+                            subRecords = subMap,
+                            slideActiveTimeMs = m.activeTimeSpentMs,
+                            slideIdlePausedMs = m.idlePausedMs,
+                            slideVisitedCount = m.visitedCount,
+                            startingSlideIndex = leafIndex
+                        )
+                        leafIndex += leafRecords.size
+                        addAll(leafRecords)
+                    }
+                }
             }
         }
 

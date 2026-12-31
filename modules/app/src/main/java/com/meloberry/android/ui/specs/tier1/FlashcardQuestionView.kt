@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.meloberry.android.data.model.QuestionPackageDto
 import com.meloberry.android.data.model.SidePackageDto
+import com.meloberry.android.domain.logic.FlashcardLayoutPosition
+import com.meloberry.android.domain.logic.FlashcardPositionResolver
 import com.meloberry.android.domain.model.PlayableSlide
 import com.meloberry.android.domain.model.SlideTelemetryRecord
 import com.meloberry.android.ui.richtext.MeloberryMarkdownText
@@ -179,17 +181,18 @@ private fun FlashcardSideContent(side: SidePackageDto, resolvedAssetPaths: Map<S
     val imgFile = remember(resolvedAssetPaths, side.imagePath) {
         lookupResolvedAssetFile(resolvedAssetPaths, side.imagePath)
     }
-    val pos = side.position.trim().lowercase()
+    val layoutPosition = remember(side.position) { FlashcardPositionResolver.resolve(side.position) }
 
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val useSplit = maxWidth >= 560.dp && imgFile != null && (pos == "left" || pos == "right")
+        val useSplit = maxWidth >= 560.dp && imgFile != null &&
+            (layoutPosition == FlashcardLayoutPosition.IMAGE_LEFT || layoutPosition == FlashcardLayoutPosition.IMAGE_RIGHT)
         if (useSplit) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (pos == "left") {
+                if (layoutPosition == FlashcardLayoutPosition.IMAGE_LEFT) {
                     AsyncImage(
                         model = imgFile,
                         contentDescription = "Flashcard image",
@@ -205,7 +208,7 @@ private fun FlashcardSideContent(side: SidePackageDto, resolvedAssetPaths: Map<S
                         MeloberryMarkdownText(markdown = side.text)
                     }
                 }
-                if (pos == "right") {
+                if (layoutPosition == FlashcardLayoutPosition.IMAGE_RIGHT) {
                     AsyncImage(
                         model = imgFile,
                         contentDescription = "Flashcard image",
@@ -218,11 +221,15 @@ private fun FlashcardSideContent(side: SidePackageDto, resolvedAssetPaths: Map<S
                 }
             }
         } else {
+            val textAbove = layoutPosition == FlashcardLayoutPosition.TEXT_ABOVE_IMAGE
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (textAbove && !side.text.isNullOrBlank()) {
+                    MeloberryMarkdownText(markdown = side.text)
+                }
                 if (imgFile != null) {
                     AsyncImage(
                         model = imgFile,
@@ -234,7 +241,7 @@ private fun FlashcardSideContent(side: SidePackageDto, resolvedAssetPaths: Map<S
                         contentScale = ContentScale.Fit
                     )
                 }
-                if (!side.text.isNullOrBlank()) {
+                if (!textAbove && !side.text.isNullOrBlank()) {
                     MeloberryMarkdownText(markdown = side.text)
                 }
                 Spacer(modifier = Modifier.height(2.dp))

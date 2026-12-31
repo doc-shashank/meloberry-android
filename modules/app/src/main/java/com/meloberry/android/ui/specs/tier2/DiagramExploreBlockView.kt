@@ -207,11 +207,12 @@ fun DiagramExploreBlockView(
                                 isFakeBoldText = true
                             }
 
-                            payload.hotspots.forEachIndexed { listIdx, hs ->
+                            payload.hotspots.forEach { hs ->
                                 val rects = hs.effectiveRects()
-                                if (rects.isEmpty()) return@forEachIndexed
+                                if (rects.isEmpty()) return@forEach
                                 val isSel = selectedHotspot?.index == hs.index
                                 val color = if (isSel) tokens.select else tokens.accent
+                                val displayNum = DiagramCoordinateMapper.displayPinNumber(payload.hotspots, hs)
 
                                 rects.forEach { r ->
                                     val rx = bounds.left + r[0].toFloat() * bounds.width
@@ -232,7 +233,7 @@ fun DiagramExploreBlockView(
                                     )
                                 }
 
-                                val placement = placementById[hs.index] ?: return@forEachIndexed
+                                val placement = placementById[hs.index] ?: return@forEach
                                 placement.leaders.forEach { leader ->
                                     val pts = leader.points
                                     if (pts.size >= 2) {
@@ -268,7 +269,7 @@ fun DiagramExploreBlockView(
                                     style = Stroke(width = lineStrokePx)
                                 )
                                 drawContext.canvas.nativeCanvas.drawText(
-                                    (listIdx + 1).toString(),
+                                    displayNum.toString(),
                                     pinCenter.x,
                                     pinCenter.y + badgeTextPx * 0.36f,
                                     labelPaint
@@ -277,6 +278,8 @@ fun DiagramExploreBlockView(
                         }
                     }
                 }
+
+                val selectedPinNum = selectedHotspot?.let { DiagramCoordinateMapper.displayPinNumber(payload.hotspots, it) }
 
                 if (isWide) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -289,7 +292,7 @@ fun DiagramExploreBlockView(
                             color = tokens.background,
                             border = BorderStroke(1.dp, tokens.border)
                         ) {
-                            HotspotInspectorContent(selectedHotspot)
+                            HotspotInspectorContent(selectedHotspot, selectedPinNum)
                         }
                     }
                 } else {
@@ -299,7 +302,11 @@ fun DiagramExploreBlockView(
                             onDismissRequest = { selectedHotspot = null },
                             containerColor = tokens.surface
                         ) {
-                            HotspotInspectorContent(selectedHotspot, modifier = Modifier.padding(bottom = 24.dp))
+                            HotspotInspectorContent(
+                                hotspot = selectedHotspot,
+                                pinNumber = selectedPinNum,
+                                modifier = Modifier.padding(bottom = 24.dp)
+                            )
                         }
                     }
                 }
@@ -317,7 +324,11 @@ fun DiagramExploreBlockView(
 }
 
 @Composable
-private fun HotspotInspectorContent(hotspot: DiagramHotspotPayload?, modifier: Modifier = Modifier) {
+private fun HotspotInspectorContent(
+    hotspot: DiagramHotspotPayload?,
+    pinNumber: Int?,
+    modifier: Modifier = Modifier
+) {
     val tokens = LocalMeloberryColors.current
     Column(
         modifier = modifier
@@ -332,7 +343,7 @@ private fun HotspotInspectorContent(hotspot: DiagramHotspotPayload?, modifier: M
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(color = tokens.accent, shape = RoundedCornerShape(999.dp)) {
                     Text(
-                        "${hotspot.index}",
+                        "${pinNumber ?: (hotspot.index + 1)}",
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)

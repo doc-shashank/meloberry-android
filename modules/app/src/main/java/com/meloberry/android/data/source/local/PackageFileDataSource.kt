@@ -3,12 +3,12 @@ package com.meloberry.android.data.source.local
 import android.content.Context
 import android.net.Uri
 import com.meloberry.android.data.model.SessionPackageDto
-import com.meloberry.android.data.model.SpecPayloadParser
 import com.meloberry.android.data.source.pkg.ImportedPackage
 import com.meloberry.android.data.source.pkg.MbypkgImportError
 import com.meloberry.android.data.source.pkg.MbypkgImportResult
 import com.meloberry.android.data.source.pkg.MbypkgImporter
 import com.meloberry.android.di.IoDispatcher
+import com.meloberry.android.domain.logic.SessionAssetPathExtractor
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -99,45 +99,7 @@ class AndroidPackageFileDataSource @Inject constructor(
         session: SessionPackageDto
     ): Map<String, String> = withContext(ioDispatcher) {
         if (assetsRootPath.isBlank()) return@withContext emptyMap()
-        val rawPaths = linkedSetOf<String>()
-        fun addIfPresent(p: String?) {
-            val trimmed = p?.trim()
-            if (!trimmed.isNullOrEmpty()) {
-                rawPaths.add(p)
-                rawPaths.add(trimmed)
-            }
-        }
-
-        for (comp in session.components) {
-            comp.links?.forEach { addIfPresent(it.imagePath) }
-            for (block in comp.articleBlocks) {
-                addIfPresent(block.imagePath)
-                if (!block.payloadJson.isNullOrBlank()) {
-                    val k = block.kind.trim().lowercase()
-                    if (k == "diagram-explore" || k == "diagramexplore") {
-                        runCatching { SpecPayloadParser.parseDiagramExplore(block.payloadJson) }
-                            .getOrNull()?.let { addIfPresent(it.imagePath) }
-                    }
-                }
-            }
-            comp.quiz?.questions?.forEach { q ->
-                addIfPresent(q.promptImagePath)
-                addIfPresent(q.front?.imagePath)
-                addIfPresent(q.back?.imagePath)
-                q.options.forEach { addIfPresent(it.imagePath) }
-                if (!q.payloadJson.isNullOrBlank()) {
-                    when (q.questionType.trim().lowercase()) {
-                        "numeric" -> runCatching { SpecPayloadParser.parseNumeric(q.payloadJson) }
-                            .getOrNull()?.let { addIfPresent(it.imagePath) }
-                        "relabel" -> runCatching { SpecPayloadParser.parseRelabel(q.payloadJson) }
-                            .getOrNull()?.let { addIfPresent(it.imagePath) }
-                        "spot-error", "spoterror" -> runCatching { SpecPayloadParser.parseSpotError(q.payloadJson) }
-                            .getOrNull()?.let { addIfPresent(it.imagePath) }
-                    }
-                }
-            }
-        }
-
+        val rawPaths = SessionAssetPathExtractor.extractPaths(session)
         val resolved = linkedMapOf<String, String>()
         for (raw in rawPaths) {
             val file = resolveLocalAssetFile(assetsRootPath, raw)

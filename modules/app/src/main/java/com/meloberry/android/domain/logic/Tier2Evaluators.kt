@@ -3,6 +3,8 @@ package com.meloberry.android.domain.logic
 import com.meloberry.android.data.model.ClassifyPayload
 import com.meloberry.android.data.model.DiagramHotspotPayload
 import com.meloberry.android.data.model.DiffPayload
+import com.meloberry.android.data.model.DiffSpecialCellPayload
+import com.meloberry.android.data.model.FillBlankSlotPayload
 import com.meloberry.android.data.model.MatchPayload
 import com.meloberry.android.data.model.MechanismPayload
 import com.meloberry.android.data.model.RelabelPayload
@@ -54,6 +56,17 @@ object DiagramCoordinateMapper {
             }
         }
     }
+
+    /**
+     * Consistent 1-based display pin number shared by canvas badges and inspector headers.
+     */
+    fun displayPinNumber(
+        hotspots: List<DiagramHotspotPayload>,
+        hotspot: DiagramHotspotPayload
+    ): Int {
+        val listIdx = hotspots.indexOfFirst { it.index == hotspot.index }
+        return if (listIdx >= 0) listIdx + 1 else (hotspot.index + 1).coerceAtLeast(1)
+    }
 }
 
 data class Tier2Evaluation(
@@ -67,7 +80,12 @@ object RelabelEvaluator {
         payload: RelabelPayload,
         userLabelsByBoxIndex: Map<Int, String>
     ): Tier2Evaluation {
-        val distractorSet = payload.distractors.map { it.trim().lowercase() }.toSet()
+        val mode = payload.mode.trim().lowercase()
+        val useFuzzy = mode != "bank" && payload.fuzzy
+        val distractorSet = payload.distractors
+            .map { RecallMatcher.normalize(it, payload.caseSensitive) }
+            .filter { it.isNotEmpty() }
+            .toSet()
         val selectedDistractors = mutableListOf<String>()
 
         val subResults = payload.boxes.map { box ->
@@ -76,11 +94,12 @@ object RelabelEvaluator {
                 add(box.label)
                 addAll(box.aliases)
             }
-            val passed = candidates.any { expected ->
-                FillBlankEvaluator.matchesAnswer(raw, expected.trim(), payload.fuzzy, payload.caseSensitive)
-            }
-            if (!passed && raw.isNotEmpty() && raw.lowercase() in distractorSet) {
-                selectedDistractors.add(raw)
+            val passed = RecallMatcher.isMatch(raw, candidates, fuzzy = useFuzzy, caseSensitive = payload.caseSensitive)
+            if (!passed && raw.isNotEmpty()) {
+                val normRaw = RecallMatcher.normalize(raw, payload.caseSensitive)
+                if (normRaw in distractorSet) {
+                    selectedDistractors.add(raw)
+                }
             }
             SubItemResultDto(
                 subItemId = "box_${box.index}",
@@ -93,6 +112,11 @@ object RelabelEvaluator {
         val allPassed = subResults.isNotEmpty() && subResults.all { it.passed }
         return Tier2Evaluation(allPassed, subResults, selectedDistractors.distinct())
     }
+
+    fun evaluateReveal(ratingKey: String): Boolean {
+        val norm = ratingKey.trim().lowercase()
+        return norm.isNotEmpty() && norm != "again" && norm != "needsreview"
+    }
 }
 
 object ClassifyEvaluator {
@@ -103,7 +127,8 @@ object ClassifyEvaluator {
         val bucketNames = payload.buckets.associateBy({ it.bucketId }, { it.name })
         val subResults = payload.items.map { item ->
             val assigned = itemToBucketAssignments[item.itemId]
-            val passed = if (item.isDistractor) {
+            val isDistractor = item.isDistractor || item.bucketId == null
+            val passed = if (isDistractor) {
                 assigned == null
             } else {
                 assigned != null && assigned == item.bucketId
@@ -120,28 +145,64 @@ object ClassifyEvaluator {
     }
 }
 
+data class MatchBankOption(
+    val optionId: Int,
+    val text: String?,
+    val imagePath: String?,
+    val correctPairId: Int?
+)
+
 object MatchEvaluator {
+    fun buildRightPool(payload: MatchPayload): List<MatchBankOption> {
+        val pool = mutableListOf<MatchBankOption>()
+        payload.pairs.forEachIndexed { idx, pair ->
+            pool.add(
+                MatchBankOption(
+                    optionId = idx,
+                    text = pair.right?.takeIf { it.isNotBlank() },
+                    imagePath = pair.rightImagePath?.takeIf { it.isNotBlank() },
+                    correctPairId = pair.pairId
+                )
+            )
+        }
+        var nextOptId = pool.size
+        for (dist in payload.distractors) {
+            val txt = dist.text?.takeIf { it.isNotBlank() }
+            val img = dist.imagePath?.takeIf { it.isNotBlank() }
+            if (txt != null || img != null) {
+                pool.add(
+                    MatchBankOption(
+                        optionId = nextOptId++,
+                        text = txt,
+                        imagePath = img,
+                        correctPairId = null
+                    )
+                )
+            }
+        }
+        return pool
+    }
+
     fun evaluate(
         payload: MatchPayload,
-        leftPairIdToSelectedRight: Map<Int, String>
+        pairIdToOptionId: Map<Int, Int>
     ): Tier2Evaluation {
-        val distractorSet = payload.distractors
-            .mapNotNull { (it.text ?: it.imagePath)?.trim()?.lowercase() }
-            .toSet()
+        val pool = buildRightPool(payload)
+        val optById = pool.associateBy { it.optionId }
         val selectedDistractors = mutableListOf<String>()
 
         val subResults = payload.pairs.map { pair ->
-            val chosen = leftPairIdToSelectedRight[pair.pairId].orEmpty().trim()
-            val expectedKey = (pair.right ?: pair.rightImagePath).orEmpty().trim()
-            val passed = chosen.isNotEmpty() && chosen.equals(expectedKey, ignoreCase = true)
-            if (!passed && chosen.isNotEmpty() && chosen.lowercase() in distractorSet) {
-                selectedDistractors.add(chosen)
+            val assignedOpt = pairIdToOptionId[pair.pairId]?.let { optById[it] }
+            val passed = assignedOpt != null && assignedOpt.correctPairId == pair.pairId
+            if (!passed && assignedOpt != null && assignedOpt.correctPairId == null) {
+                val distLabel = assignedOpt.text ?: assignedOpt.imagePath ?: "Option ${assignedOpt.optionId}"
+                selectedDistractors.add(distLabel)
             }
             SubItemResultDto(
                 subItemId = "pair_${pair.pairId}",
                 label = pair.left ?: pair.leftImagePath ?: "Pair ${pair.pairId}",
                 passed = passed,
-                selectedValue = chosen.ifBlank { null }
+                selectedValue = assignedOpt?.let { it.text ?: it.imagePath }
             )
         }
 
@@ -212,25 +273,44 @@ object MechanismEvaluator {
     }
 }
 
+data class DiffSlotKey(
+    val rowIndex: Int,
+    val colIndex: Int,
+    val slotIndex: Int = 1
+)
+
 object DiffEvaluator {
+    fun isInteractiveColumn(colIndex: Int): Boolean = colIndex > 0
+
+    fun blankSlotsForCell(cell: DiffSpecialCellPayload): List<FillBlankSlotPayload> {
+        val explicit = cell.blankSlots
+        if (!explicit.isNullOrEmpty()) return explicit
+        val fallback = cell.blankAnswers
+        if (!fallback.isNullOrEmpty()) return listOf(FillBlankSlotPayload(index = 1, answers = fallback))
+        return emptyList()
+    }
+
     fun evaluateFill(
         payload: DiffPayload,
-        userAnswersByCell: Map<Pair<Int, Int>, String>
+        userAnswersBySlot: Map<DiffSlotKey, String>
     ): Tier2Evaluation {
         val blankCells = payload.specialCells.filter { it.isBlank }
-        val subResults = blankCells.map { cell ->
-            val key = cell.rowIndex to cell.colIndex
-            val raw = userAnswersByCell[key].orEmpty().trim()
-            val expectedList = cell.blankAnswers.orEmpty()
-            val passed = expectedList.any { expected ->
-                FillBlankEvaluator.matchesAnswer(raw, expected.trim(), payload.fuzzy, payload.caseSensitive)
+        val subResults = mutableListOf<SubItemResultDto>()
+        for (cell in blankCells) {
+            val slots = blankSlotsForCell(cell)
+            for (slot in slots) {
+                val key = DiffSlotKey(cell.rowIndex, cell.colIndex, slot.index)
+                val raw = userAnswersBySlot[key].orEmpty().trim()
+                val passed = RecallMatcher.isMatch(raw, slot.answers, payload.fuzzy, payload.caseSensitive)
+                subResults.add(
+                    SubItemResultDto(
+                        subItemId = "cell_${cell.rowIndex}_${cell.colIndex}_${slot.index}",
+                        label = "Row ${cell.rowIndex + 1}, Col ${cell.colIndex + 1} (#${slot.index})",
+                        passed = passed,
+                        selectedValue = raw.ifBlank { null }
+                    )
+                )
             }
-            SubItemResultDto(
-                subItemId = "cell_${cell.rowIndex}_${cell.colIndex}",
-                label = "Row ${cell.rowIndex + 1}, Col ${cell.colIndex + 1}",
-                passed = passed,
-                selectedValue = raw.ifBlank { null }
-            )
         }
         val allPassed = subResults.isNotEmpty() && subResults.all { it.passed }
         return Tier2Evaluation(allPassed, subResults)
@@ -242,7 +322,7 @@ object DiffEvaluator {
         selectedNoError: Boolean,
         fixesByCell: Map<Pair<Int, Int>, String> = emptyMap()
     ): Tier2Evaluation {
-        val errorCells = payload.specialCells.filter { it.isError }
+        val errorCells = payload.specialCells.filter { it.isError && isInteractiveColumn(it.colIndex) }
         if (errorCells.isEmpty()) {
             val passed = selectedNoError && flaggedCells.isEmpty()
             return Tier2Evaluation(
@@ -271,71 +351,97 @@ object DiffEvaluator {
             val hit = key in flaggedCells
             val fixOk = if (!payload.requireFix) true else {
                 val rawFix = fixesByCell[key].orEmpty().trim()
-                c.corrections.orEmpty().any { expected ->
-                    FillBlankEvaluator.matchesAnswer(rawFix, expected.trim(), payload.fuzzy, payload.caseSensitive)
-                }
+                RecallMatcher.isMatch(rawFix, c.corrections.orEmpty(), payload.fuzzy, payload.caseSensitive)
             }
             SubItemResultDto(
                 subItemId = "cell_${c.rowIndex}_${c.colIndex}",
                 label = c.wrongText ?: "Row ${c.rowIndex + 1}, Col ${c.colIndex + 1}",
                 passed = hit && fixOk,
-                selectedValue = if (hit) (fixesByCell[key]?.ifBlank { null } ?: "flagged") else null
+                selectedValue = if (hit) (fixesByCell[key]?.trim()?.ifEmpty { null } ?: "flagged") else null
             )
         }
-        val noFalsePositives = flaggedCells.all { it in errorKeySet }
+        val noFalsePositives = flaggedCells.all { isInteractiveColumn(it.second) && it in errorKeySet }
         val isCorrect = noFalsePositives && subResults.all { it.passed }
         return Tier2Evaluation(isCorrect, subResults)
     }
+
+    fun evaluateRearrange(
+        payload: DiffPayload,
+        arrangedRows: List<List<String>>
+    ): Tier2Evaluation {
+        val subResults = mutableListOf<SubItemResultDto>()
+        for (r in payload.rows.indices) {
+            val expectedRow = payload.rows[r]
+            val actualRow = arrangedRows.getOrNull(r).orEmpty()
+            for (c in 1 until expectedRow.size) {
+                val expectedVal = expectedRow[c]
+                val actualVal = actualRow.getOrNull(c).orEmpty()
+                val passed = actualVal == expectedVal
+                val rowLabel = expectedRow.firstOrNull()?.ifBlank { null } ?: "Row ${r + 1}"
+                val colLabel = payload.headers.getOrNull(c)?.ifBlank { null } ?: "Col ${c + 1}"
+                subResults.add(
+                    SubItemResultDto(
+                        subItemId = "cell_${r}_${c}",
+                        label = "$rowLabel · $colLabel",
+                        passed = passed,
+                        selectedValue = actualVal
+                    )
+                )
+            }
+        }
+        val allPassed = subResults.isNotEmpty() && subResults.all { it.passed }
+        return Tier2Evaluation(allPassed, subResults)
+    }
 }
 
-object CaseStudyTelemetryAggregator {
-    fun aggregate(
+/**
+ * Emits per-child-question leaf telemetry records for Case Study slides, matching Desktop
+ * `player.js` + `SlideOutcomeMapper` (`SessionAnalysisReport` v1.0).
+ */
+object CaseStudyTelemetryBuilder {
+    fun buildLeafRecords(
         slide: PlayableSlide.CaseStudySlide,
         subRecords: Map<String, SlideTelemetryRecord>,
-        activeTimeSpentMs: Long,
-        idlePausedMs: Long,
-        visitedCount: Int
-    ): SlideTelemetryRecord {
-        val subItemResults = mutableListOf<SubItemResultDto>()
-        val distractors = mutableListOf<String>()
-        var allCorrect = slide.questions.isNotEmpty()
-        var allFirstTry = slide.questions.isNotEmpty()
-        var totalAttempts = 0
+        slideActiveTimeMs: Long,
+        slideIdlePausedMs: Long,
+        slideVisitedCount: Int,
+        startingSlideIndex: Int
+    ): List<SlideTelemetryRecord> {
+        if (slide.questions.isEmpty()) return emptyList()
+        val count = slide.questions.size
+        val perQActive = slideActiveTimeMs / count
+        val activeRemainder = slideActiveTimeMs % count
+        val perQIdle = slideIdlePausedMs / count
+        val idleRemainder = slideIdlePausedMs % count
 
-        for (q in slide.questions) {
-            val rec = subRecords[q.id]
-            val passed = rec?.isCorrect == true
-            val firstTry = rec?.firstTryCorrect == true
-            if (!passed) allCorrect = false
-            if (!firstTry) allFirstTry = false
-            totalAttempts += rec?.checkAttempts ?: 0
-            rec?.selectedDistractors?.let { distractors.addAll(it) }
-
-            subItemResults.add(
-                SubItemResultDto(
-                    subItemId = q.id,
-                    label = q.questionType,
-                    passed = passed,
-                    selectedValue = rec?.flashcardRating ?: rec?.isCorrect?.toString()
-                )
+        return slide.questions.mapIndexed { idx, q ->
+            val activeShare = perQActive + if (idx == 0) activeRemainder else 0L
+            val idleShare = perQIdle + if (idx == 0) idleRemainder else 0L
+            val recorded = subRecords[q.id]
+            val canonicalKind = QuestionKindNormalizer.toCanonicalKind(q.questionType)
+            (recorded ?: SlideTelemetryRecord(
+                slideIndex = startingSlideIndex + idx,
+                id = q.id,
+                kind = canonicalKind,
+                activeTimeSpentMs = activeShare,
+                idlePausedMs = idleShare,
+                visitedCount = slideVisitedCount,
+                refKey = q.refKey ?: slide.refKey,
+                componentId = slide.componentId,
+                topicTitle = slide.title,
+                sourceWorkspaceId = q.sourceWorkspaceId,
+                sourceQuestionId = q.sourceQuestionId,
+                sourceRefKey = q.sourceRefKey
+            )).copy(
+                slideIndex = startingSlideIndex + idx,
+                id = q.id,
+                kind = canonicalKind,
+                activeTimeSpentMs = activeShare,
+                idlePausedMs = idleShare,
+                visitedCount = slideVisitedCount.coerceAtLeast(recorded?.visitedCount ?: 0),
+                componentId = slide.componentId,
+                topicTitle = slide.title
             )
         }
-
-        return SlideTelemetryRecord(
-            slideIndex = slide.slideIndex,
-            id = slide.componentId,
-            kind = "case",
-            activeTimeSpentMs = activeTimeSpentMs,
-            idlePausedMs = idlePausedMs,
-            visitedCount = visitedCount,
-            checkAttempts = totalAttempts,
-            firstTryCorrect = if (slide.questions.isNotEmpty()) allFirstTry else null,
-            isCorrect = if (slide.questions.isNotEmpty()) allCorrect else null,
-            refKey = slide.refKey,
-            componentId = slide.componentId,
-            topicTitle = slide.title,
-            subItemResults = subItemResults,
-            selectedDistractors = distractors.distinct().ifEmpty { null }
-        )
     }
 }

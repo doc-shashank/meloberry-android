@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -22,24 +23,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import com.meloberry.android.data.model.QuestionPackageDto
 import com.meloberry.android.data.model.SpecPayloadParser
 import com.meloberry.android.domain.logic.MatchEvaluator
 import com.meloberry.android.domain.logic.Tier2Evaluation
 import com.meloberry.android.domain.model.PlayableSlide
 import com.meloberry.android.domain.model.SlideTelemetryRecord
+import com.meloberry.android.ui.richtext.MeloberryMarkdownText
 import com.meloberry.android.ui.specs.tier1.FeedbackAndExplanationCard
 import com.meloberry.android.ui.specs.tier1.QuestionKindBadge
 import com.meloberry.android.ui.specs.tier1.baseTelemetryRecord
+import com.meloberry.android.ui.specs.tier1.lookupResolvedAssetFile
 import com.meloberry.android.ui.theme.LocalMeloberryColors
 
 @Composable
 fun MatchQuestionView(
     slide: PlayableSlide.QuestionSlide,
     question: QuestionPackageDto,
+    resolvedAssetPaths: Map<String, String>,
     onRecordOutcome: (SlideTelemetryRecord) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -68,11 +75,10 @@ fun MatchQuestionView(
             Color(0xFF0891B2)
         )
         val rightOptions = remember(question.id, payload.pairs, payload.distractors, payload.shuffleBank) {
-            val combined = (payload.pairs.mapNotNull { it.right?.takeIf(String::isNotBlank) } +
-                payload.distractors.mapNotNull { it.text?.takeIf(String::isNotBlank) }).distinct()
-            if (payload.shuffleBank) combined.shuffled() else combined
+            val pool = MatchEvaluator.buildRightPool(payload)
+            if (payload.shuffleBank) pool.shuffled() else pool
         }
-        val pairings = remember(question.id) { mutableStateMapOf<Int, String>() }
+        val pairings = remember(question.id) { mutableStateMapOf<Int, Int>() }
         var activeLeftId by remember(question.id) { mutableStateOf(payload.pairs.firstOrNull()?.pairId) }
         var evaluation by remember(question.id) { mutableStateOf<Tier2Evaluation?>(null) }
         var checkAttempts by remember(question.id) { mutableIntStateOf(0) }
@@ -81,26 +87,34 @@ fun MatchQuestionView(
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             QuestionKindBadge("Match Pairs")
             if (!payload.title.isNullOrBlank()) {
-                Text(payload.title, style = MaterialTheme.typography.titleMedium, color = tokens.text)
+                MeloberryMarkdownText(
+                    markdown = payload.title,
+                    baseStyle = MaterialTheme.typography.titleMedium,
+                    textColor = tokens.text
+                )
             }
             Text("Tap an item on the left, then tap its match on the right.", style = MaterialTheme.typography.labelMedium, color = tokens.muted)
 
             if (!payload.leftHeader.isNullOrBlank() || !payload.rightHeader.isNullOrBlank()) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        payload.leftHeader.orEmpty(),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.muted,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        payload.rightHeader.orEmpty(),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.muted,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        if (!payload.leftHeader.isNullOrBlank()) {
+                            MeloberryMarkdownText(
+                                markdown = payload.leftHeader,
+                                baseStyle = MaterialTheme.typography.labelMedium,
+                                textColor = tokens.muted
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        if (!payload.rightHeader.isNullOrBlank()) {
+                            MeloberryMarkdownText(
+                                markdown = payload.rightHeader,
+                                baseStyle = MaterialTheme.typography.labelMedium,
+                                textColor = tokens.muted
+                            )
+                        }
+                    }
                 }
             }
 
@@ -140,45 +154,52 @@ fun MatchQuestionView(
                                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                     )
                                 }
-                                Text(pair.left ?: "Item ${idx + 1}", style = MaterialTheme.typography.bodyMedium, color = tokens.text)
+                                MatchItemVisualContent(
+                                    text = pair.left,
+                                    imagePath = pair.leftImagePath,
+                                    fallbackLabel = "Item ${idx + 1}",
+                                    resolvedAssetPaths = resolvedAssetPaths,
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
                         }
                     }
                 }
 
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rightOptions.forEach { rightText: String ->
-                        val linkedLeftPair = payload.pairs.indexOfFirst { pairings[it.pairId] == rightText }
-                        val color = if (linkedLeftPair >= 0) badgePalette[linkedLeftPair % badgePalette.size] else tokens.border
+                    rightOptions.forEach { opt ->
+                        val linkedLeftIdx = payload.pairs.indexOfFirst { pairings[it.pairId] == opt.optionId }
+                        val color = if (linkedLeftIdx >= 0) badgePalette[linkedLeftIdx % badgePalette.size] else tokens.border
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(10.dp),
-                            color = if (linkedLeftPair >= 0) color.copy(alpha = 0.14f) else tokens.background,
+                            color = if (linkedLeftIdx >= 0) color.copy(alpha = 0.14f) else tokens.background,
                             border = BorderStroke(1.dp, color),
                             onClick = {
                                 val targetLeft = activeLeftId ?: return@Surface
-                                // Unlink previous owner of this right option so pairings stay crisp.
-                                pairings.entries.removeAll { it.value == rightText }
-                                pairings[targetLeft] = rightText
-                                val nextUnpaired = payload.pairs.firstOrNull { pairings[it.pairId].isNullOrBlank() }?.pairId
+                                pairings.entries.removeAll { it.value == opt.optionId }
+                                pairings[targetLeft] = opt.optionId
+                                evaluation = null
+                                val nextUnpaired = payload.pairs.firstOrNull { pairings[it.pairId] == null }?.pairId
                                 if (nextUnpaired != null) activeLeftId = nextUnpaired
                             }
                         ) {
                             Row(
                                 modifier = Modifier.padding(10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    rightText,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = tokens.text,
+                                MatchItemVisualContent(
+                                    text = opt.text,
+                                    imagePath = opt.imagePath,
+                                    fallbackLabel = "Option ${opt.optionId + 1}",
+                                    resolvedAssetPaths = resolvedAssetPaths,
                                     modifier = Modifier.weight(1f)
                                 )
-                                if (linkedLeftPair >= 0) {
+                                if (linkedLeftIdx >= 0) {
                                     Surface(color = color, shape = RoundedCornerShape(999.dp)) {
                                         Text(
-                                            "${linkedLeftPair + 1}",
+                                            "${linkedLeftIdx + 1}",
                                             color = Color.White,
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
@@ -220,6 +241,45 @@ fun MatchQuestionView(
                     explanation = payload.explanation ?: question.explanation
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun MatchItemVisualContent(
+    text: String?,
+    imagePath: String?,
+    fallbackLabel: String,
+    resolvedAssetPaths: Map<String, String>,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalMeloberryColors.current
+    val thumbFile = remember(resolvedAssetPaths, imagePath) {
+        lookupResolvedAssetFile(resolvedAssetPaths, imagePath)
+    }
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (thumbFile != null) {
+            AsyncImage(
+                model = thumbFile,
+                contentDescription = text ?: fallbackLabel,
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(6.dp)),
+                contentScale = ContentScale.Crop
+            )
+        }
+        val cleanText = text?.takeIf { it.isNotBlank() }
+        if (cleanText != null) {
+            MeloberryMarkdownText(
+                markdown = cleanText,
+                baseStyle = MaterialTheme.typography.bodyMedium,
+                textColor = tokens.text
+            )
+        } else if (thumbFile == null) {
+            Text(fallbackLabel, style = MaterialTheme.typography.bodyMedium, color = tokens.text)
         }
     }
 }

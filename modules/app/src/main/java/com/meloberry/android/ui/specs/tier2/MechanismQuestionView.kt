@@ -2,6 +2,7 @@ package com.meloberry.android.ui.specs.tier2
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -38,8 +39,10 @@ import com.meloberry.android.domain.logic.MechanismEvaluator
 import com.meloberry.android.domain.logic.Tier2Evaluation
 import com.meloberry.android.domain.model.PlayableSlide
 import com.meloberry.android.domain.model.SlideTelemetryRecord
+import com.meloberry.android.ui.richtext.MeloberryMarkdownText
 import com.meloberry.android.ui.specs.tier1.FeedbackAndExplanationCard
 import com.meloberry.android.ui.specs.tier1.QuestionKindBadge
+import com.meloberry.android.ui.specs.tier1.QuestionPromptImage
 import com.meloberry.android.ui.specs.tier1.baseTelemetryRecord
 import com.meloberry.android.ui.theme.LocalMeloberryColors
 
@@ -48,6 +51,7 @@ import com.meloberry.android.ui.theme.LocalMeloberryColors
 fun MechanismQuestionView(
     slide: PlayableSlide.QuestionSlide,
     question: QuestionPackageDto,
+    resolvedAssetPaths: Map<String, String>,
     onRecordOutcome: (SlideTelemetryRecord) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -69,7 +73,10 @@ fun MechanismQuestionView(
 
         val orderedIds = remember(question.id) { mutableStateListOf<Int>() }
         val stepById = remember(payload.steps) { payload.steps.associateBy { it.stepId } }
-        val pool = remember(question.id, payload.steps) { payload.steps.sortedBy { it.text } }
+        val targetCount = remember(payload.steps) { payload.steps.count { !it.isDistractor } }
+        val pool = remember(question.id, payload.steps, payload.shuffleBank) {
+            if (payload.shuffleBank) payload.steps.shuffled() else payload.steps
+        }
         var evaluation by remember(question.id) { mutableStateOf<Tier2Evaluation?>(null) }
         var checkAttempts by remember(question.id) { mutableIntStateOf(0) }
         var firstTryCorrect by remember(question.id) { mutableStateOf<Boolean?>(null) }
@@ -77,11 +84,23 @@ fun MechanismQuestionView(
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             QuestionKindBadge("Mechanism Pathway")
             if (!payload.title.isNullOrBlank()) {
-                Text(payload.title, style = MaterialTheme.typography.titleMedium, color = tokens.text)
+                MeloberryMarkdownText(
+                    markdown = payload.title,
+                    baseStyle = MaterialTheme.typography.titleMedium,
+                    textColor = tokens.text
+                )
             }
+            QuestionPromptImage(resolvedAssetPaths, payload.imagePath ?: question.promptImagePath)
 
+            val seqLabel = if (payload.showTargetCount) {
+                "Your sequence ($targetCount steps expected):"
+            } else {
+                "Your sequence:"
+            }
+            if (orderedIds.isNotEmpty() || payload.showTargetCount) {
+                Text(seqLabel, style = MaterialTheme.typography.labelMedium, color = tokens.muted)
+            }
             if (orderedIds.isNotEmpty()) {
-                Text("Your sequence:", style = MaterialTheme.typography.labelMedium, color = tokens.muted)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     orderedIds.forEachIndexed { idx, stepId ->
                         val step = stepById[stepId] ?: return@forEachIndexed
@@ -107,17 +126,19 @@ fun MechanismQuestionView(
                                     color = tokens.accent,
                                     modifier = Modifier.padding(end = 8.dp)
                                 )
-                                Text(
-                                    step.text,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = tokens.text,
-                                    modifier = Modifier.weight(1f)
-                                )
+                                Box(modifier = Modifier.weight(1f)) {
+                                    MeloberryMarkdownText(
+                                        markdown = step.text,
+                                        baseStyle = MaterialTheme.typography.bodyMedium,
+                                        textColor = tokens.text
+                                    )
+                                }
                                 IconButton(
                                     onClick = {
                                         if (idx > 0) {
                                             orderedIds.removeAt(idx)
                                             orderedIds.add(idx - 1, stepId)
+                                            evaluation = null
                                         }
                                     },
                                     enabled = idx > 0
@@ -129,13 +150,19 @@ fun MechanismQuestionView(
                                         if (idx < orderedIds.lastIndex) {
                                             orderedIds.removeAt(idx)
                                             orderedIds.add(idx + 1, stepId)
+                                            evaluation = null
                                         }
                                     },
                                     enabled = idx < orderedIds.lastIndex
                                 ) {
                                     Icon(Icons.Default.ArrowDownward, contentDescription = "Move down")
                                 }
-                                IconButton(onClick = { orderedIds.removeAt(idx) }) {
+                                IconButton(
+                                    onClick = {
+                                        orderedIds.removeAt(idx)
+                                        evaluation = null
+                                    }
+                                ) {
                                     Icon(Icons.Default.Close, contentDescription = "Remove step")
                                 }
                             }
@@ -156,14 +183,23 @@ fun MechanismQuestionView(
                             shape = RoundedCornerShape(10.dp),
                             color = tokens.accentSoft,
                             border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.4f)),
-                            onClick = { orderedIds.add(step.stepId) }
+                            onClick = {
+                                orderedIds.add(step.stepId)
+                                evaluation = null
+                            }
                         ) {
-                            Text(
-                                "+ ${step.text}",
+                            Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = tokens.text
-                            )
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("+", style = MaterialTheme.typography.bodyMedium, color = tokens.accent)
+                                MeloberryMarkdownText(
+                                    markdown = step.text,
+                                    baseStyle = MaterialTheme.typography.bodyMedium,
+                                    textColor = tokens.text
+                                )
+                            }
                         }
                     }
                 }

@@ -29,6 +29,7 @@ import com.meloberry.android.data.model.QuestionPackageDto
 import com.meloberry.android.data.model.SpecPayloadParser
 import com.meloberry.android.domain.logic.FillBlankEvaluation
 import com.meloberry.android.domain.logic.FillBlankEvaluator
+import com.meloberry.android.domain.logic.FillBlankPromptFormatter
 import com.meloberry.android.domain.model.PlayableSlide
 import com.meloberry.android.domain.model.SlideTelemetryRecord
 import com.meloberry.android.ui.richtext.MeloberryMarkdownText
@@ -38,6 +39,7 @@ import com.meloberry.android.ui.theme.LocalMeloberryColors
 fun FillBlankQuestionView(
     slide: PlayableSlide.QuestionSlide,
     question: QuestionPackageDto,
+    resolvedAssetPaths: Map<String, String>,
     onRecordOutcome: (SlideTelemetryRecord) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -57,6 +59,9 @@ fun FillBlankQuestionView(
             return@Card
         }
 
+        val maskedPrompt = remember(payload.text) {
+            FillBlankPromptFormatter.formatPrompt(payload.text)
+        }
         val answers = remember(question.id) { mutableStateMapOf<Int, String>() }
         var evaluation by remember(question.id) { mutableStateOf<FillBlankEvaluation?>(null) }
         var checkAttempts by remember(question.id) { mutableIntStateOf(0) }
@@ -64,9 +69,8 @@ fun FillBlankQuestionView(
 
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             QuestionKindBadge("Fill in the Blank")
-            MeloberryMarkdownText(
-                markdown = payload.text.replace(Regex("""\{\{(\d+)\}\}""")) { m -> "_____(${m.groupValues[1]})_____" }
-            )
+            QuestionPromptImage(resolvedAssetPaths, payload.imagePath ?: question.promptImagePath)
+            MeloberryMarkdownText(markdown = maskedPrompt)
 
             payload.blanks.sortedBy { it.index }.forEach { slot ->
                 val slotResult = evaluation?.subItemResults?.firstOrNull { it.subItemId == "blank_${slot.index}" }
@@ -75,6 +79,7 @@ fun FillBlankQuestionView(
                         value = answers[slot.index].orEmpty(),
                         onValueChange = { answers[slot.index] = it },
                         label = { Text("Blank ${slot.index}") },
+                        placeholder = payload.placeholder?.takeIf { it.isNotBlank() }?.let { ph -> { Text(ph) } },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         isError = slotResult?.passed == false

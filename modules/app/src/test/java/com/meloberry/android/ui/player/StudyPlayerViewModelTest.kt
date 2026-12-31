@@ -2,6 +2,7 @@ package com.meloberry.android.ui.player
 
 import androidx.lifecycle.SavedStateHandle
 import com.meloberry.android.data.model.ArticleBlockPackageDto
+import com.meloberry.android.data.model.QuestionPackageDto
 import com.meloberry.android.domain.model.LoadedStudySession
 import com.meloberry.android.domain.model.PlayableSlide
 import com.meloberry.android.domain.usecase.CompleteStudySessionUseCase
@@ -88,5 +89,61 @@ class StudyPlayerViewModelTest {
 
         vm.onShareHandled()
         assertNull(vm.uiState.value.pendingShareFilePath)
+    }
+
+    @Test
+    fun completeSession_caseStudyEmitsPerChildQuestionLeafEntriesMatchingDesktopAnalyticsSchema() = runTest {
+        val repo = FakeStudySessionRepository()
+        val caseSlide = PlayableSlide.CaseStudySlide(
+            slideIndex = 0,
+            componentId = "Case_1",
+            title = "Chest Pain",
+            refKey = "case_cp",
+            vignetteBlocks = listOf(
+                ArticleBlockPackageDto(id = "V1", index = 0, kind = "Text", textContent = "65M with chest pain")
+            ),
+            questions = listOf(
+                QuestionPackageDto(id = "CQ_1", index = 0, questionType = "FillBlank", promptText = "Q1"),
+                QuestionPackageDto(id = "CQ_2", index = 1, questionType = "AssertionReason", promptText = "Q2")
+            )
+        )
+        repo.loadResult = Result.success(
+            LoadedStudySession(
+                sessionKey = "Pkg1::CaseSess",
+                packageId = "Pkg1",
+                workspaceId = "CaseSess",
+                title = "Cardio Case",
+                subject = "Medicine",
+                topic = "ACS",
+                sessionMode = "standard",
+                slides = listOf(caseSlide),
+                initialSlideIndex = 0,
+                initialRevealedStage = 0,
+                assetsRootPath = "/pkg/assets",
+                resolvedAssetPaths = emptyMap()
+            )
+        )
+
+        val vm = StudyPlayerViewModel(
+            savedStateHandle = SavedStateHandle(mapOf("sessionKey" to "Pkg1::CaseSess")),
+            studySessionRepository = repo,
+            completeStudySessionUseCase = CompleteStudySessionUseCase(repo)
+        )
+        advanceUntilIdle()
+
+        vm.completeSession()
+        advanceUntilIdle()
+
+        val report = vm.uiState.value.completedReport
+        assertNotNull(report)
+        assertEquals(
+            "Desktop Analytics/ReviewScheduler requires per-child leaf entries (kind='case' is ignored by QuestionKindRegistry)",
+            2,
+            report!!.slides.size
+        )
+        assertEquals("CQ_1", report.slides[0].id)
+        assertEquals("fill-blank", report.slides[0].kind)
+        assertEquals("CQ_2", report.slides[1].id)
+        assertEquals("assertion-reason", report.slides[1].kind)
     }
 }

@@ -670,11 +670,13 @@ fun QuestionSlideDispatcher(
         "fillblank", "fillintheblank" -> FillBlankQuestionView(
             slide = slide,
             question = question,
+            resolvedAssetPaths = resolvedAssetPaths,
             onRecordOutcome = onRecordOutcome
         )
         "assertionreason" -> AssertionReasonQuestionView(
             slide = slide,
             question = question,
+            resolvedAssetPaths = resolvedAssetPaths,
             onRecordOutcome = onRecordOutcome
         )
         "numeric" -> NumericQuestionView(
@@ -698,16 +700,19 @@ fun QuestionSlideDispatcher(
         "classify" -> ClassifyQuestionView(
             slide = slide,
             question = question,
+            resolvedAssetPaths = resolvedAssetPaths,
             onRecordOutcome = onRecordOutcome
         )
         "match" -> MatchQuestionView(
             slide = slide,
             question = question,
+            resolvedAssetPaths = resolvedAssetPaths,
             onRecordOutcome = onRecordOutcome
         )
         "mechanism" -> MechanismQuestionView(
             slide = slide,
             question = question,
+            resolvedAssetPaths = resolvedAssetPaths,
             onRecordOutcome = onRecordOutcome
         )
         "diff", "differentiation" -> DiffQuestionView(

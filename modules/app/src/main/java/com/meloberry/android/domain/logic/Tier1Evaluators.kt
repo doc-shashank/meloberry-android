@@ -9,7 +9,24 @@ import com.meloberry.android.data.model.SpotErrorPayload
 import com.meloberry.android.domain.model.PlayableSlide
 import com.meloberry.android.domain.model.SubItemResultDto
 import kotlin.math.abs
-import kotlin.math.min
+
+object QuestionKindNormalizer {
+    fun toCanonicalKind(raw: String): String =
+        when (raw.trim().replace("-", "").replace("_", "").lowercase()) {
+            "mcq", "multiplechoice" -> "mcq"
+            "flashcard" -> "flashcard"
+            "fillblank", "fillintheblank" -> "fill-blank"
+            "assertionreason" -> "assertion-reason"
+            "spoterror", "spottheerror" -> "spot-error"
+            "diff", "differentiation" -> "diff"
+            "mechanism" -> "mechanism"
+            "relabel", "relabelimage" -> "relabel"
+            "classify" -> "classify"
+            "match" -> "match"
+            "numeric" -> "numeric"
+            else -> raw.trim().lowercase()
+        }
+}
 
 data class McqEvaluation(
     val isCorrect: Boolean,
@@ -54,9 +71,7 @@ object FillBlankEvaluator {
     ): FillBlankEvaluation {
         val results = payload.blanks.map { slot ->
             val raw = userAnswers[slot.index].orEmpty().trim()
-            val passed = slot.answers.any { expected ->
-                matchesAnswer(raw, expected.trim(), payload.fuzzy, payload.caseSensitive)
-            }
+            val passed = RecallMatcher.isMatch(raw, slot.answers, payload.fuzzy, payload.caseSensitive)
             SubItemResultDto(
                 subItemId = "blank_${slot.index}",
                 label = "Blank ${slot.index}",
@@ -66,41 +81,6 @@ object FillBlankEvaluator {
         }
         val allPassed = results.isNotEmpty() && results.all { it.passed }
         return FillBlankEvaluation(isCorrect = allPassed, subItemResults = results)
-    }
-
-    internal fun matchesAnswer(
-        candidate: String,
-        expected: String,
-        fuzzy: Boolean,
-        caseSensitive: Boolean
-    ): Boolean {
-        if (candidate.isEmpty() || expected.isEmpty()) return false
-        val c = if (caseSensitive) candidate else candidate.lowercase()
-        val e = if (caseSensitive) expected else expected.lowercase()
-        if (c == e) return true
-        if (!fuzzy) return false
-        val maxDist = if (e.length >= 5) 1 else 0
-        return maxDist > 0 && levenshtein(c, e) <= maxDist
-    }
-
-    internal fun levenshtein(a: String, b: String): Int {
-        if (a == b) return 0
-        if (a.isEmpty()) return b.length
-        if (b.isEmpty()) return a.length
-        val prev = IntArray(b.length + 1) { it }
-        val curr = IntArray(b.length + 1)
-        for (i in a.indices) {
-            curr[0] = i + 1
-            for (j in b.indices) {
-                val cost = if (a[i] == b[j]) 0 else 1
-                curr[j + 1] = min(
-                    min(curr[j] + 1, prev[j + 1] + 1),
-                    prev[j] + cost
-                )
-            }
-            curr.copyInto(prev)
-        }
-        return prev[b.length]
     }
 }
 
@@ -112,30 +92,39 @@ data class AssertionReasonEvaluation(
 )
 
 object AssertionReasonEvaluator {
-    private val classic5 = listOf(
-        AssertionReasonChoice("a", "Both Assertion and Reason are true, and Reason is the correct explanation of Assertion."),
-        AssertionReasonChoice("b", "Both Assertion and Reason are true, but Reason is NOT the correct explanation of Assertion."),
-        AssertionReasonChoice("c", "Assertion is true, but Reason is false."),
-        AssertionReasonChoice("d", "Assertion is false, but Reason is true."),
-        AssertionReasonChoice("e", "Both Assertion and Reason are false.")
+    private val options4 = listOf(
+        AssertionReasonChoice(
+            "both-explain",
+            "Both Assertion (A) and Reason (R) are true, and R is the correct explanation of A."
+        ),
+        AssertionReasonChoice(
+            "both-no-explain",
+            "Both Assertion (A) and Reason (R) are true, but R is NOT the correct explanation of A."
+        ),
+        AssertionReasonChoice(
+            "a-true-r-false",
+            "Assertion (A) is true, but Reason (R) is false."
+        ),
+        AssertionReasonChoice(
+            "a-false-r-true",
+            "Assertion (A) is false, but Reason (R) is true."
+        )
     )
 
-    private val trueFalse4 = listOf(
-        AssertionReasonChoice("a", "Both statements are true."),
-        AssertionReasonChoice("b", "Statement 1 is true, Statement 2 is false."),
-        AssertionReasonChoice("c", "Statement 1 is false, Statement 2 is true."),
-        AssertionReasonChoice("d", "Both statements are false.")
+    private val options5 = options4 + AssertionReasonChoice(
+        "both-false",
+        "Both Assertion (A) and Reason (R) are false."
     )
 
     fun choicesForScheme(scheme: String): List<AssertionReasonChoice> =
         when (scheme.trim().lowercase()) {
-            "tf4", "truefalse4" -> trueFalse4
-            else -> classic5
+            "5opt" -> options5
+            else -> options4
         }
 
     fun choicesForPayload(payload: AssertionReasonPayload): List<AssertionReasonChoice> {
         val custom = payload.customOptions
-        if (!custom.isNullOrEmpty()) {
+        if (custom != null && custom.size >= 2) {
             return custom.map { AssertionReasonChoice(it.code, it.label) }
         }
         return choicesForScheme(payload.scheme)
@@ -193,59 +182,119 @@ object NumericEvaluator {
 
 data class SpotErrorEvaluation(
     val isCorrect: Boolean,
-    val errorSpanIndex: Int?,
-    val fixMatched: Boolean
+    val errorSpanIndices: Set<Int>,
+    val fixMatchedBySpan: Map<Int, Boolean>,
+    val subItemResults: List<SubItemResultDto>
 )
 
 object SpotErrorEvaluator {
     fun evaluate(
         payload: SpotErrorPayload,
-        selectedSpanIndex: Int?,
+        selectedSpans: Set<Int>,
         selectedNoError: Boolean,
-        fixText: String?
+        fixesBySpan: Map<Int, String> = emptyMap()
     ): SpotErrorEvaluation {
-        if (payload.noError) {
+        val candidateSegments = payload.segments.filter { (it.isCandidate || it.isError) && it.spanIndex != null }
+        val errorSegments = candidateSegments.filter { it.isError }
+        val errorIndices = errorSegments.mapNotNull { it.spanIndex }.toSet()
+
+        if (payload.noError || errorSegments.isEmpty()) {
+            val ok = selectedNoError && selectedSpans.isEmpty()
             return SpotErrorEvaluation(
-                isCorrect = selectedNoError && selectedSpanIndex == null,
-                errorSpanIndex = null,
-                fixMatched = selectedNoError
+                isCorrect = ok,
+                errorSpanIndices = emptySet(),
+                fixMatchedBySpan = emptyMap(),
+                subItemResults = listOf(
+                    SubItemResultDto(
+                        subItemId = "no_error",
+                        label = "No Error",
+                        passed = ok,
+                        selectedValue = if (selectedNoError) "no-error" else null
+                    )
+                )
             )
         }
 
-        val errorSegment = payload.segments.firstOrNull { it.isError }
-            ?: return SpotErrorEvaluation(
-                isCorrect = selectedNoError,
-                errorSpanIndex = null,
-                fixMatched = selectedNoError
-            )
+        var allOk = !selectedNoError
+        val fixMatchedBySpan = linkedMapOf<Int, Boolean>()
+        val subResults = mutableListOf<SubItemResultDto>()
 
-        if (selectedNoError || selectedSpanIndex != errorSegment.spanIndex) {
-            return SpotErrorEvaluation(
-                isCorrect = false,
-                errorSpanIndex = errorSegment.spanIndex,
-                fixMatched = false
-            )
+        for (seg in candidateSegments) {
+            val idx = seg.spanIndex ?: continue
+            val picked = idx in selectedSpans
+            if (seg.isError) {
+                val fixOk = if (!payload.requireFix) {
+                    picked
+                } else {
+                    picked && RecallMatcher.isMatch(
+                        fixesBySpan[idx],
+                        seg.corrections.orEmpty(),
+                        fuzzy = true,
+                        caseSensitive = false
+                    )
+                }
+                fixMatchedBySpan[idx] = fixOk
+                val passed = picked && fixOk
+                if (!passed) allOk = false
+                subResults.add(
+                    SubItemResultDto(
+                        subItemId = "span_$idx",
+                        label = seg.text,
+                        passed = passed,
+                        selectedValue = if (picked) (fixesBySpan[idx]?.trim()?.ifEmpty { null } ?: "flagged") else null
+                    )
+                )
+            } else if (picked) {
+                allOk = false
+                subResults.add(
+                    SubItemResultDto(
+                        subItemId = "fp_$idx",
+                        label = seg.text,
+                        passed = false,
+                        selectedValue = "false-positive"
+                    )
+                )
+            }
         }
 
-        if (!payload.requireFix) {
-            return SpotErrorEvaluation(
-                isCorrect = true,
-                errorSpanIndex = errorSegment.spanIndex,
-                fixMatched = true
-            )
-        }
-
-        val trimmedFix = fixText.orEmpty().trim()
-        val allowedFixes = errorSegment.corrections.orEmpty()
-        val fixOk = trimmedFix.isNotEmpty() && allowedFixes.any { expected ->
-            expected.trim().equals(trimmedFix, ignoreCase = true)
-        }
         return SpotErrorEvaluation(
-            isCorrect = fixOk,
-            errorSpanIndex = errorSegment.spanIndex,
-            fixMatched = fixOk
+            isCorrect = allOk,
+            errorSpanIndices = errorIndices,
+            fixMatchedBySpan = fixMatchedBySpan,
+            subItemResults = subResults
         )
     }
+}
+
+object TableColumnHelper {
+    /**
+     * Desktop `TableBlockPayload.HideableCols` uses 1-based column indices.
+     * Maps valid 1-based numbers into distinct 0-based indices within `0 until headerCount`.
+     */
+    fun resolveHideableColumnIndices(hideableCols: List<Int>, headerCount: Int): List<Int> {
+        if (headerCount <= 0) return emptyList()
+        return hideableCols
+            .map { it - 1 }
+            .filter { it in 0 until headerCount }
+            .distinct()
+    }
+}
+
+enum class FlashcardLayoutPosition {
+    TEXT_ABOVE_IMAGE,
+    TEXT_BELOW_IMAGE,
+    IMAGE_LEFT,
+    IMAGE_RIGHT
+}
+
+object FlashcardPositionResolver {
+    fun resolve(position: String?): FlashcardLayoutPosition =
+        when (position.orEmpty().trim().replace("-", "").replace("_", "").lowercase()) {
+            "textaboveimage", "aboveimage", "above", "top" -> FlashcardLayoutPosition.TEXT_ABOVE_IMAGE
+            "left", "imageleft" -> FlashcardLayoutPosition.IMAGE_LEFT
+            "right", "imageright" -> FlashcardLayoutPosition.IMAGE_RIGHT
+            else -> FlashcardLayoutPosition.TEXT_BELOW_IMAGE
+        }
 }
 
 object LinkTargetResolver {

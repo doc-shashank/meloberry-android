@@ -8,10 +8,13 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 @Serializable
 data class AssertionReasonCustomOptionPayload(
@@ -23,8 +26,8 @@ data class AssertionReasonCustomOptionPayload(
 data class AssertionReasonPayload(
     val assertion: String = "",
     val reason: String = "",
-    val answer: String = "a",
-    val scheme: String = "classic5",
+    val answer: String = "both-explain",
+    val scheme: String = "4opt",
     val explanation: String? = null,
     val imagePath: String? = null,
     val customOptions: List<AssertionReasonCustomOptionPayload>? = null
@@ -91,7 +94,7 @@ data class DiffSpecialCellPayload(
 
 @Serializable
 data class DiffPayload(
-    val mode: String = "read",
+    val mode: String = "fill",
     val title: String? = null,
     val bank: Boolean = false,
     val fuzzy: Boolean = true,
@@ -155,7 +158,21 @@ object MatchDistractorSerializer : KSerializer<MatchDistractorPayload> {
         }
     }
     override fun serialize(encoder: Encoder, value: MatchDistractorPayload) {
-        encoder.encodeString(value.text.orEmpty())
+        val img = value.imagePath?.trim()
+        if (img.isNullOrEmpty()) {
+            encoder.encodeString(value.text.orEmpty())
+            return
+        }
+        val jsonEncoder = encoder as? JsonEncoder
+        if (jsonEncoder != null) {
+            val obj = buildJsonObject {
+                value.text?.takeIf { it.isNotBlank() }?.let { put("text", it) }
+                put("imagePath", img)
+            }
+            jsonEncoder.encodeJsonElement(obj)
+        } else {
+            encoder.encodeString(value.text.orEmpty())
+        }
     }
 }
 
@@ -220,7 +237,7 @@ data class RelabelPayload(
     val imagePath: String = "",
     val prompt: String? = null,
     val mode: String = "bank",
-    val style: String = "mask",
+    val style: String = "solid",
     val boxes: List<RelabelBoxPayload> = emptyList(),
     val distractors: List<String> = emptyList(),
     val fuzzy: Boolean = true,
@@ -247,7 +264,7 @@ data class RevealPayload(
 
 @Serializable
 data class SpotErrorSegmentPayload(
-    val spanIndex: Int,
+    val spanIndex: Int? = null,
     val text: String = "",
     val isCandidate: Boolean = false,
     val isError: Boolean = false,

@@ -26,7 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.meloberry.android.domain.logic.CaseStudyTelemetryAggregator
 import com.meloberry.android.domain.model.PlayableSlide
 import com.meloberry.android.domain.model.SlideTelemetryRecord
 import com.meloberry.android.ui.player.ArticleBlockDispatcher
@@ -50,15 +49,7 @@ fun CaseStudyView(
 
     val recordSubOutcome: (String, SlideTelemetryRecord) -> Unit = { questionId, rec ->
         subRecords[questionId] = rec
-        onRecordOutcome(
-            CaseStudyTelemetryAggregator.aggregate(
-                slide = slide,
-                subRecords = subRecords.toMap(),
-                activeTimeSpentMs = 0L,
-                idlePausedMs = 0L,
-                visitedCount = 1
-            )
-        )
+        onRecordOutcome(rec)
     }
 
     val vignetteContent: @Composable () -> Unit = {
