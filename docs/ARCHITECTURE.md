@@ -26,17 +26,18 @@ modules/app/src/main/java/com/meloberry/android/
 │   │   └── remote/               # LanSyncDtos, PinnedTlsOkHttpFactory, LanSyncRemoteDataSource, MdnsDesktopDiscovery
 │   └── repository/               # Default*Repository implementations (zero Context, zero OkHttp)
 └── ui/
-    ├── MainViewModel.kt          # App-level theme + incoming .mbypkg URI state
-    ├── MeloberryApp.kt           # Type-safe NavHost + NavigationSuiteScaffold
+    ├── MainViewModel.kt          # App-level theme, reader scale, nav badges + incoming .mbypkg URI state
+    ├── MeloberryApp.kt           # Type-safe NavHost + Meloberry-styled NavigationSuiteScaffold
     ├── common/                   # ID-backed UserMessage
+    ├── components/               # Shared Meloberry UI kit (MbyTopBar, MbyControls, MbyStudyCard, MbyAppearanceSheet)
     ├── navigation/               # @Serializable type-safe destinations
-    ├── library/                  # LibraryRoute + LibraryScreen + LibraryViewModel
-    ├── player/                   # StudyPlayerRoute + StudyPlayerScreen + StudyPlayerViewModel
+    ├── library/                  # LibraryRoute + LibraryScreen + HomeGreeting + LibraryViewModel
+    ├── player/                   # StudyPlayerRoute/Screen + PlayerBottomDock + SlideGridSheet + CompletionSummaryView + ViewModel
     ├── review/                   # ReviewRoute + ReviewDashboardScreen + ReviewViewModel
     ├── sync/                     # SyncRoute + SyncScreen + SyncViewModel + QrScannerDialog
-    ├── richtext/                 # Native Markdown + KaTeX-subset TeX renderer
+    ├── richtext/                 # Native Markdown + KaTeX-subset TeX renderer (ReaderScale-aware)
     ├── specs/                    # Native Compose renderers for all 18 content specs (tier1/, tier2/)
-    └── theme/                    # Berry, Light, Dark, Paper + FollowSystem
+    └── theme/                    # Berry, Light, Dark, Paper + FollowSystem, Typography, Shapes & Motion
 ```
 
 | Layer | Permitted Dependencies | Prohibited Dependencies |
@@ -54,7 +55,7 @@ modules/app/src/main/java/com/meloberry/android/
 ## 2. Offline-First Storage SSOT
 
 - **Room Database (`meloberry_android.db`):** Single source of truth for imported study packages, sessions, study progress/bookmarks, pending telemetry outbox, paired desktop metadata, cached review dashboard, and offline exam target mutations. Room `@Entity` and `@Dao` types never leak outside `data/` (and `di/DatabaseModule.kt`).
-- **Preferences DataStore (`meloberry_preferences`):** Persists user `ThemeMode` selection (`Berry`, `Light`, `Dark`, `Paper`, `FollowSystem`).
+- **Preferences DataStore (`meloberry_preferences`):** Persists user `ThemeMode` (`Berry`, `Light`, `Dark`, `Paper`, `FollowSystem`) and `ReaderScale` (`90%`, `100%`, `115%`, `130%`) selections.
 - **Internal File Storage (`filesDir/packages/`):** Stores verified, extracted `.mbypkg` content and media assets confined within per-package directories.
 - **Shareable Reports (`cacheDir/reports/`):** Temporary `SessionAnalysisReport` JSON exports exposed via Android `FileProvider` for manual sharing when not syncing over LAN.
 

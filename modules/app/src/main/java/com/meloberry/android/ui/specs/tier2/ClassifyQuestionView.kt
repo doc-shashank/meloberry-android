@@ -10,9 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,9 +33,11 @@ import com.meloberry.android.domain.logic.ClassifyEvaluator
 import com.meloberry.android.domain.logic.Tier2Evaluation
 import com.meloberry.android.domain.model.PlayableSlide
 import com.meloberry.android.domain.model.SlideTelemetryRecord
+import com.meloberry.android.ui.components.MbyButton
+import com.meloberry.android.ui.components.MbyButtonVariant
+import com.meloberry.android.ui.components.MbyStudyCard
 import com.meloberry.android.ui.richtext.MeloberryMarkdownText
 import com.meloberry.android.ui.specs.tier1.FeedbackAndExplanationCard
-import com.meloberry.android.ui.specs.tier1.QuestionKindBadge
 import com.meloberry.android.ui.specs.tier1.baseTelemetryRecord
 import com.meloberry.android.ui.specs.tier1.lookupResolvedAssetFile
 import com.meloberry.android.ui.theme.LocalMeloberryColors
@@ -57,15 +56,13 @@ fun ClassifyQuestionView(
         question.payloadJson?.let { runCatching { SpecPayloadParser.parseClassify(it) }.getOrNull() }
     }
 
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = tokens.surface),
-        border = BorderStroke(1.dp, tokens.border)
+    MbyStudyCard(
+        typeLabel = "Classify",
+        modifier = modifier
     ) {
         if (payload == null) {
-            Text("Classify question payload missing.", modifier = Modifier.padding(16.dp), color = tokens.muted)
-            return@Card
+            Text("Classify question payload missing.", color = tokens.muted)
+            return@MbyStudyCard
         }
 
         val orderedItems = remember(question.id, payload.items, payload.shuffleBank) {
@@ -80,8 +77,7 @@ fun ClassifyQuestionView(
         val unassigned = orderedItems.filter { it.itemId !in assignments }
         val hasDistractors = payload.items.any { it.isDistractor || it.bucketId == null }
 
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            QuestionKindBadge("Classify")
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (!payload.title.isNullOrBlank()) {
                 MeloberryMarkdownText(
                     markdown = payload.title,
@@ -180,7 +176,7 @@ fun ClassifyQuestionView(
                 }
             }
 
-            Button(
+            MbyButton(
                 onClick = {
                     val eval = ClassifyEvaluator.evaluate(payload, assignments.toMap())
                     checkAttempts++
@@ -195,9 +191,10 @@ fun ClassifyQuestionView(
                         )
                     )
                 },
+                variant = MbyButtonVariant.Primary,
                 enabled = payload.items.isNotEmpty()
             ) {
-                Text(if (evaluation == null) "Check Answer" else "Check Again")
+                Text(if (evaluation == null) "Check Answer" else "Check Again", style = MaterialTheme.typography.labelLarge)
             }
 
             evaluation?.let { eval ->

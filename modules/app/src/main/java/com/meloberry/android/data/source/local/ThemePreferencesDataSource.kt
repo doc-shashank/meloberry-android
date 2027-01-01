@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.meloberry.android.di.IoDispatcher
+import com.meloberry.android.domain.model.ReaderScale
 import com.meloberry.android.domain.model.ThemeMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -23,7 +24,10 @@ private val Context.meloberryPrefsDataStore: DataStore<Preferences> by preferenc
 
 interface ThemePreferencesDataSource {
     val themeMode: Flow<ThemeMode>
+    val readerScale: Flow<ReaderScale>
+
     suspend fun setThemeMode(mode: ThemeMode)
+    suspend fun setReaderScale(scale: ReaderScale)
 }
 
 @Singleton
@@ -32,6 +36,7 @@ class DataStoreThemePreferencesDataSource @Inject constructor(
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) : ThemePreferencesDataSource {
     private val themeKey = stringPreferencesKey("theme_mode")
+    private val readerScaleKey = stringPreferencesKey("reader_scale")
 
     override val themeMode: Flow<ThemeMode> = context.meloberryPrefsDataStore.data
         .map { prefs ->
@@ -40,10 +45,25 @@ class DataStoreThemePreferencesDataSource @Inject constructor(
         }
         .flowOn(ioDispatcher)
 
+    override val readerScale: Flow<ReaderScale> = context.meloberryPrefsDataStore.data
+        .map { prefs ->
+            val raw = prefs[readerScaleKey]
+            ReaderScale.entries.firstOrNull { it.name == raw } ?: ReaderScale.Standard
+        }
+        .flowOn(ioDispatcher)
+
     override suspend fun setThemeMode(mode: ThemeMode) {
         withContext(ioDispatcher) {
             context.meloberryPrefsDataStore.edit { prefs ->
                 prefs[themeKey] = mode.name
+            }
+        }
+    }
+
+    override suspend fun setReaderScale(scale: ReaderScale) {
+        withContext(ioDispatcher) {
+            context.meloberryPrefsDataStore.edit { prefs ->
+                prefs[readerScaleKey] = scale.name
             }
         }
     }

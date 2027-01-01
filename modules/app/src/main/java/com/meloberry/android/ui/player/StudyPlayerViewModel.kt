@@ -62,6 +62,11 @@ class StudyPlayerViewModel @Inject constructor(
                     if (loaded.initialRevealedStage > 0) {
                         initialStages[loaded.initialSlideIndex] = loaded.initialRevealedStage
                     }
+                    val initialStatuses = if (loaded.slides.isNotEmpty()) {
+                        mapOf(loaded.initialSlideIndex to SlideDockStatus.Viewed)
+                    } else {
+                        emptyMap()
+                    }
                     _uiState.value = StudyPlayerUiState(
                         isLoading = false,
                         sessionTitle = loaded.title,
@@ -69,6 +74,8 @@ class StudyPlayerViewModel @Inject constructor(
                         slides = loaded.slides,
                         initialSlideIndex = loaded.initialSlideIndex,
                         currentSlideIndex = loaded.initialSlideIndex,
+                        showResumeBanner = loaded.initialSlideIndex > 0,
+                        slideStatuses = initialStatuses,
                         revealedStageBySlide = initialStages
                     )
                     if (loaded.slides.isNotEmpty()) {
@@ -84,11 +91,29 @@ class StudyPlayerViewModel @Inject constructor(
         }
     }
 
+    fun getActiveElapsedMs(): Long =
+        timerTracker.getAllMetrics().values.sumOf { it.activeTimeSpentMs }
+
+    fun dismissResumeBanner() {
+        _uiState.update { it.copy(showResumeBanner = false) }
+    }
+
     fun onSlideChanged(index: Int) {
         val state = _uiState.value
         if (index !in state.slides.indices) return
         timerTracker.onSlideEntered(index)
-        _uiState.update { it.copy(currentSlideIndex = index) }
+        _uiState.update { st ->
+            val existing = st.slideStatuses[index]
+            val updatedStatuses = if (existing == null || existing == SlideDockStatus.Unvisited) {
+                st.slideStatuses + (index to SlideDockStatus.Viewed)
+            } else {
+                st.slideStatuses
+            }
+            st.copy(
+                currentSlideIndex = index,
+                slideStatuses = updatedStatuses
+            )
+        }
         saveBookmark(index, state.revealedStageBySlide[index] ?: 0)
     }
 
@@ -128,6 +153,19 @@ class StudyPlayerViewModel @Inject constructor(
     fun recordSlideOutcome(record: SlideTelemetryRecord) {
         timerTracker.onUserInteraction()
         recordedOutcomes[record.slideIndex to record.id] = record
+        val status = when {
+            record.isCorrect == true -> SlideDockStatus.Correct
+            record.isCorrect == false -> SlideDockStatus.Wrong
+            record.flashcardRating != null -> when (record.flashcardRating.lowercase()) {
+                "again" -> SlideDockStatus.Wrong
+                "good", "easy", "known" -> SlideDockStatus.Correct
+                else -> SlideDockStatus.Answered
+            }
+            else -> SlideDockStatus.Answered
+        }
+        _uiState.update { st ->
+            st.copy(slideStatuses = st.slideStatuses + (record.slideIndex to status))
+        }
     }
 
     fun completeSession() {

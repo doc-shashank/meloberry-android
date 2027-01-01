@@ -3,7 +3,6 @@ package com.meloberry.android.ui.theme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -11,10 +10,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.lerp
+import com.meloberry.android.domain.model.ReaderScale
 import com.meloberry.android.domain.model.ThemeMode
 
 @Immutable
@@ -31,8 +28,26 @@ data class MeloberryColorTokens(
     val ok: Color,
     val warn: Color,
     val bad: Color,
+    val tableHideableBg: Color,
+    val tableHideableText: Color,
+    val calloutPearl: Color,
+    val calloutPearlBg: Color,
+    val calloutClinical: Color,
+    val calloutClinicalBg: Color,
+    val calloutWarning: Color,
+    val calloutWarningBg: Color,
     val isDark: Boolean
-)
+) {
+    val okSoft: Color get() = ok.copy(alpha = if (isDark) 0.18f else 0.12f)
+    val okBorder: Color get() = ok.copy(alpha = if (isDark) 0.48f else 0.36f)
+    val warnSoft: Color get() = warn.copy(alpha = if (isDark) 0.18f else 0.12f)
+    val warnBorder: Color get() = warn.copy(alpha = if (isDark) 0.48f else 0.38f)
+    val badSoft: Color get() = bad.copy(alpha = if (isDark) 0.18f else 0.11f)
+    val badBorder: Color get() = bad.copy(alpha = if (isDark) 0.48f else 0.38f)
+    val accentBorder: Color get() = lerp(border, accent, if (isDark) 0.45f else 0.38f)
+    val primaryWashStart: Color get() = lerp(surface, accentSoft, if (isDark) 0.55f else 0.60f)
+    val codeBlockBg: Color get() = if (isDark) lerp(surface, accentSoft, 0.45f) else accentSoft.copy(alpha = 0.72f)
+}
 
 private val SemanticOk = Color(0xFF198754)
 private val SemanticWarn = Color(0xFFD97706)
@@ -51,6 +66,14 @@ private val BerryTokens = MeloberryColorTokens(
     ok = SemanticOk,
     warn = SemanticWarn,
     bad = SemanticBad,
+    tableHideableBg = Color(0xFFEEF2FF),
+    tableHideableText = Color(0xFF3730A3),
+    calloutPearl = Color(0xFFB45309),
+    calloutPearlBg = Color(0xFFFFFBEB),
+    calloutClinical = Color(0xFF0369A1),
+    calloutClinicalBg = Color(0xFFF0F9FF),
+    calloutWarning = Color(0xFFDC2626),
+    calloutWarningBg = Color(0xFFFEF2F2),
     isDark = false
 )
 
@@ -67,6 +90,14 @@ private val LightTokens = MeloberryColorTokens(
     ok = SemanticOk,
     warn = SemanticWarn,
     bad = SemanticBad,
+    tableHideableBg = Color(0xFFECFDF5),
+    tableHideableText = Color(0xFF065F46),
+    calloutPearl = Color(0xFFB45309),
+    calloutPearlBg = Color(0xFFFFFBEB),
+    calloutClinical = Color(0xFF0369A1),
+    calloutClinicalBg = Color(0xFFF0F9FF),
+    calloutWarning = Color(0xFFDC2626),
+    calloutWarningBg = Color(0xFFFEF2F2),
     isDark = false
 )
 
@@ -83,6 +114,14 @@ private val DarkTokens = MeloberryColorTokens(
     ok = SemanticOk,
     warn = SemanticWarn,
     bad = SemanticBad,
+    tableHideableBg = Color(0x386366F1),
+    tableHideableText = Color(0xFFC7D2FE),
+    calloutPearl = Color(0xFFFBBF24),
+    calloutPearlBg = Color(0x1FF59E0B),
+    calloutClinical = Color(0xFF38BDF8),
+    calloutClinicalBg = Color(0x1F0EA5E9),
+    calloutWarning = Color(0xFFF87171),
+    calloutWarningBg = Color(0x21EF4444),
     isDark = true
 )
 
@@ -99,6 +138,14 @@ private val PaperTokens = MeloberryColorTokens(
     ok = SemanticOk,
     warn = SemanticWarn,
     bad = SemanticBad,
+    tableHideableBg = Color(0xFFEEF2E6),
+    tableHideableText = Color(0xFF3F6212),
+    calloutPearl = Color(0xFFB45309),
+    calloutPearlBg = Color(0xFFFEF7E0),
+    calloutClinical = Color(0xFF0369A1),
+    calloutClinicalBg = Color(0xFFEEF7FB),
+    calloutWarning = Color(0xFFDC2626),
+    calloutWarningBg = Color(0xFFFDF0ED),
     isDark = false
 )
 
@@ -119,7 +166,7 @@ private fun MeloberryColorTokens.toMaterialColorScheme(): ColorScheme =
             primary = accent,
             onPrimary = Color.White,
             primaryContainer = accentSoft,
-            onPrimaryContainer = text,
+            onPrimaryContainer = accent,
             secondary = select,
             onSecondary = Color(0xFF0F172A),
             secondaryContainer = selectSoft,
@@ -128,8 +175,9 @@ private fun MeloberryColorTokens.toMaterialColorScheme(): ColorScheme =
             onBackground = text,
             surface = surface,
             onSurface = text,
-            surfaceVariant = Color(0xFF222634),
+            surfaceVariant = Color(0xFF202432),
             onSurfaceVariant = muted,
+            surfaceTint = Color.Transparent,
             outline = border,
             outlineVariant = border,
             error = bad,
@@ -140,7 +188,7 @@ private fun MeloberryColorTokens.toMaterialColorScheme(): ColorScheme =
             primary = accent,
             onPrimary = Color.White,
             primaryContainer = accentSoft,
-            onPrimaryContainer = text,
+            onPrimaryContainer = accent,
             secondary = select,
             onSecondary = Color.White,
             secondaryContainer = selectSoft,
@@ -151,6 +199,7 @@ private fun MeloberryColorTokens.toMaterialColorScheme(): ColorScheme =
             onSurface = text,
             surfaceVariant = background,
             onSurfaceVariant = muted,
+            surfaceTint = Color.Transparent,
             outline = border,
             outlineVariant = border,
             error = bad,
@@ -158,56 +207,23 @@ private fun MeloberryColorTokens.toMaterialColorScheme(): ColorScheme =
         )
     }
 
-private val MeloberryTypography = Typography(
-    headlineMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
-        lineHeight = 30.sp
-    ),
-    titleLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 19.sp,
-        lineHeight = 26.sp
-    ),
-    titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 22.sp
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.5.sp,
-        lineHeight = 19.sp
-    ),
-    labelMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp
-    )
-)
-
 @Composable
 fun MeloberryTheme(
     mode: ThemeMode = ThemeMode.Berry,
+    readerScale: ReaderScale = ReaderScale.Standard,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
     val tokens = meloberryColorTokensFor(mode, systemDark)
-    CompositionLocalProvider(LocalMeloberryColors provides tokens) {
+    CompositionLocalProvider(
+        LocalMeloberryColors provides tokens,
+        LocalMeloberryTextStyles provides MeloberryTextStyles(),
+        LocalMeloberryReaderScale provides readerScale
+    ) {
         MaterialTheme(
             colorScheme = tokens.toMaterialColorScheme(),
             typography = MeloberryTypography,
+            shapes = MeloberryShapes,
             content = content
         )
     }

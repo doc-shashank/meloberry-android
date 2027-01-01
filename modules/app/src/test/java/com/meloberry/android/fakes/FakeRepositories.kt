@@ -9,6 +9,7 @@ import com.meloberry.android.domain.model.PackageOrigin
 import com.meloberry.android.domain.model.PairedDesktop
 import com.meloberry.android.domain.model.PairingQrData
 import com.meloberry.android.domain.model.PendingExamMutation
+import com.meloberry.android.domain.model.ReaderScale
 import com.meloberry.android.domain.model.RemoteCatalogSession
 import com.meloberry.android.domain.model.SessionAnalysisReportDto
 import com.meloberry.android.domain.model.StudyPackage
@@ -25,11 +26,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-class FakeThemeRepository(initial: ThemeMode = ThemeMode.Berry) : ThemeRepository {
+class FakeThemeRepository(
+    initial: ThemeMode = ThemeMode.Berry,
+    initialScale: ReaderScale = ReaderScale.Standard
+) : ThemeRepository {
     private val modeFlow = MutableStateFlow(initial)
+    private val scaleFlow = MutableStateFlow(initialScale)
     override val themeMode: Flow<ThemeMode> = modeFlow
+    override val readerScale: Flow<ReaderScale> = scaleFlow
     override suspend fun setThemeMode(mode: ThemeMode) {
         modeFlow.value = mode
+    }
+    override suspend fun setReaderScale(scale: ReaderScale) {
+        scaleFlow.value = scale
     }
 }
 

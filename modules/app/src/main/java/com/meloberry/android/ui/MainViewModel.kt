@@ -2,6 +2,7 @@ package com.meloberry.android.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.meloberry.android.domain.model.ReaderScale
 import com.meloberry.android.domain.model.ThemeMode
 import com.meloberry.android.domain.repository.LanSyncRepository
 import com.meloberry.android.domain.repository.ThemeRepository
@@ -16,7 +17,12 @@ import javax.inject.Inject
 
 data class MainUiState(
     val themeMode: ThemeMode = ThemeMode.Berry,
-    val pendingPackageUriString: String? = null
+    val readerScale: ReaderScale = ReaderScale.Standard,
+    val pendingPackageUriString: String? = null,
+    val dueTodayCount: Int = 0,
+    val pendingTelemetryCount: Int = 0,
+    val isPaired: Boolean = false,
+    val isDeviceRevoked: Boolean = false
 )
 
 @HiltViewModel
@@ -28,13 +34,40 @@ class MainViewModel @Inject constructor(
     private val pendingPackageUriString = MutableStateFlow<String?>(null)
     private var launchSyncStarted = false
 
-    val uiState: StateFlow<MainUiState> = combine(
+    private val preferencesFlow = combine(
         themeRepository.themeMode,
+        themeRepository.readerScale,
         pendingPackageUriString
-    ) { mode, pendingUri ->
+    ) { mode, scale, pendingUri ->
+        Triple(mode, scale, pendingUri)
+    }
+
+    private val syncBadgeFlow = combine(
+        lanSyncRepository.observeCachedDashboard(),
+        lanSyncRepository.observePendingTelemetryCount(),
+        lanSyncRepository.observePairedDesktop(),
+        lanSyncRepository.isDeviceRevoked
+    ) { dashboard, pendingTelemetry, paired, revoked ->
+        SyncBadgeState(
+            dueTodayCount = dashboard?.dashboard?.kpis?.dueTodayCount ?: 0,
+            pendingTelemetryCount = pendingTelemetry,
+            isPaired = paired != null,
+            isDeviceRevoked = revoked
+        )
+    }
+
+    val uiState: StateFlow<MainUiState> = combine(
+        preferencesFlow,
+        syncBadgeFlow
+    ) { (mode, scale, pendingUri), badges ->
         MainUiState(
             themeMode = mode,
-            pendingPackageUriString = pendingUri
+            readerScale = scale,
+            pendingPackageUriString = pendingUri,
+            dueTodayCount = badges.dueTodayCount,
+            pendingTelemetryCount = badges.pendingTelemetryCount,
+            isPaired = badges.isPaired,
+            isDeviceRevoked = badges.isDeviceRevoked
         )
     }.stateIn(
         scope = viewModelScope,
@@ -45,6 +78,12 @@ class MainViewModel @Inject constructor(
     fun selectTheme(mode: ThemeMode) {
         viewModelScope.launch {
             themeRepository.setThemeMode(mode)
+        }
+    }
+
+    fun selectReaderScale(scale: ReaderScale) {
+        viewModelScope.launch {
+            themeRepository.setReaderScale(scale)
         }
     }
 
@@ -66,3 +105,10 @@ class MainViewModel @Inject constructor(
         }
     }
 }
+
+private data class SyncBadgeState(
+    val dueTodayCount: Int,
+    val pendingTelemetryCount: Int,
+    val isPaired: Boolean,
+    val isDeviceRevoked: Boolean
+)

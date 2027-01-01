@@ -4,6 +4,14 @@ import com.meloberry.android.domain.model.PlayableSlide
 import com.meloberry.android.domain.model.SessionAnalysisReportDto
 import com.meloberry.android.ui.common.UserMessage
 
+enum class SlideDockStatus {
+    Unvisited,
+    Viewed,
+    Answered,
+    Correct,
+    Wrong
+}
+
 data class StudyPlayerUiState(
     val isLoading: Boolean = true,
     val error: String? = null,
@@ -12,6 +20,8 @@ data class StudyPlayerUiState(
     val slides: List<PlayableSlide> = emptyList(),
     val initialSlideIndex: Int = 0,
     val currentSlideIndex: Int = 0,
+    val showResumeBanner: Boolean = false,
+    val slideStatuses: Map<Int, SlideDockStatus> = emptyMap(),
     val revealedStageBySlide: Map<Int, Int> = emptyMap(),
     val completedReport: SessionAnalysisReportDto? = null,
     val savedTelemetryId: String? = null,

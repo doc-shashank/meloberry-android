@@ -1,8 +1,11 @@
 package com.meloberry.android.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import com.meloberry.android.domain.model.ReaderScale
 import com.meloberry.android.domain.model.ThemeMode
+import com.meloberry.android.ui.library.HomeGreeting
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -45,5 +48,33 @@ class MeloberryThemeTokensTest {
         // FollowSystem resolves to Dark when systemDark=true and Light when systemDark=false
         assertEquals(dark.background, meloberryColorTokensFor(ThemeMode.FollowSystem, systemDark = true).background)
         assertEquals(light.background, meloberryColorTokensFor(ThemeMode.FollowSystem, systemDark = false).background)
+
+        // Derived semantic tokens & callout/table tokens stay distinct from base surface
+        assertNotEquals(berry.surface, berry.primaryWashStart)
+        assertNotEquals(dark.surface, dark.codeBlockBg)
+        assertEquals(Color(0xFFB45309), berry.calloutPearl)
+        assertEquals(Color(0xFF0369A1), berry.calloutClinical)
+        assertEquals(Color(0xFFDC2626), berry.calloutWarning)
+    }
+
+    @Test
+    fun homeGreetingMatchesDesktopTimeWindows() {
+        assertEquals("Good morning!", HomeGreeting.greetingForHour(5))
+        assertEquals("Good morning!", HomeGreeting.greetingForHour(11))
+        assertEquals("Good afternoon!", HomeGreeting.greetingForHour(12))
+        assertEquals("Good afternoon!", HomeGreeting.greetingForHour(16))
+        assertEquals("Good evening!", HomeGreeting.greetingForHour(17))
+        assertEquals("Good evening!", HomeGreeting.greetingForHour(21))
+        assertEquals("A night's work?", HomeGreeting.greetingForHour(22))
+        assertEquals("A night's work?", HomeGreeting.greetingForHour(2))
+        assertTrue(HomeGreeting.promptForIndex(0).isNotBlank())
+        assertEquals(HomeGreeting.promptForIndex(0), HomeGreeting.promptForIndex(4))
+        assertEquals(HomeGreeting.promptForIndex(1), HomeGreeting.promptForIndex(-3))
+    }
+
+    @Test
+    fun readerScaleCoversAllFourDesktopZoomSteps() {
+        assertEquals(listOf("90%", "100%", "115%", "130%"), ReaderScale.entries.map { it.label })
+        assertEquals(1.0f, ReaderScale.Standard.factor, 0.0001f)
     }
 }

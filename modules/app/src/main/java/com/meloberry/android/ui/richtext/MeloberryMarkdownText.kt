@@ -1,7 +1,9 @@
 package com.meloberry.android.ui.richtext
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -40,8 +43,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import com.meloberry.android.ui.theme.LocalMeloberryColors
+import com.meloberry.android.ui.theme.LocalMeloberryReaderScale
+import com.meloberry.android.ui.theme.LocalMeloberryTextStyles
+
+private fun TextStyle.scaledBy(factor: Float): TextStyle {
+    if (factor == 1f) return this
+    return copy(
+        fontSize = if (fontSize.isSpecified) fontSize * factor else fontSize,
+        lineHeight = if (lineHeight.isSpecified) lineHeight * factor else lineHeight
+    )
+}
 
 @Composable
 fun MeloberryMarkdownText(
@@ -52,16 +66,19 @@ fun MeloberryMarkdownText(
 ) {
     val blocks = remember(markdown) { MarkdownMathParser.parse(markdown) }
     val tokens = LocalMeloberryColors.current
+    val textStyles = LocalMeloberryTextStyles.current
+    val scale = LocalMeloberryReaderScale.current.factor
+    val scaledBase = remember(baseStyle, scale) { baseStyle.scaledBy(scale) }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         blocks.forEach { block ->
             when (block) {
                 is MarkdownBlock.Heading -> {
                     val style = when (block.level) {
-                        1 -> MaterialTheme.typography.headlineMedium
-                        2 -> MaterialTheme.typography.titleLarge
-                        3 -> MaterialTheme.typography.titleMedium
-                        else -> baseStyle.copy(fontWeight = FontWeight.SemiBold)
+                        1 -> MaterialTheme.typography.headlineMedium.scaledBy(scale)
+                        2 -> MaterialTheme.typography.titleLarge.scaledBy(scale)
+                        3 -> MaterialTheme.typography.titleMedium.scaledBy(scale)
+                        else -> scaledBase.copy(fontWeight = FontWeight.Bold)
                     }
                     RichInlineText(
                         segments = block.segments,
@@ -73,33 +90,44 @@ fun MeloberryMarkdownText(
                     RichInlineText(
                         segments = block.segments,
                         textColor = textColor,
-                        textStyle = baseStyle
+                        textStyle = scaledBase
                     )
                 }
                 is MarkdownBlock.DisplayMath -> {
-                    DisplayMathCard(tex = block.tex, textColor = textColor)
+                    DisplayMathCard(tex = block.tex, textColor = textColor, scale = scale)
                 }
                 is MarkdownBlock.CodeBlock -> {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (tokens.isDark) Color(0xFF11141C) else Color(0xFFF3F4F6)
+                    val accentBar = tokens.accent
+                    val shape = RoundedCornerShape(12.dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .background(tokens.codeBlockBg)
+                            .border(1.dp, tokens.border, shape)
+                            .drawBehind {
+                                drawLine(
+                                    color = accentBar,
+                                    start = Offset(2.dp.toPx(), 0f),
+                                    end = Offset(2.dp.toPx(), size.height),
+                                    strokeWidth = 4.dp.toPx()
+                                )
+                            }
+                            .padding(start = 16.dp, end = 14.dp, top = 12.dp, bottom = 12.dp)
                     ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
+                        Column {
                             if (block.language.isNotBlank()) {
                                 Text(
                                     text = block.language.uppercase(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = tokens.muted
+                                    style = textStyles.microHeader,
+                                    color = tokens.accent
                                 )
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(6.dp))
                             }
                             Text(
                                 text = block.code,
                                 modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 13.sp,
-                                lineHeight = 19.sp,
+                                style = textStyles.codeBlock.scaledBy(scale),
                                 color = textColor
                             )
                         }
@@ -107,24 +135,27 @@ fun MeloberryMarkdownText(
                 }
                 is MarkdownBlock.Blockquote -> {
                     val borderColor = tokens.accent
+                    val shape = RoundedCornerShape(10.dp)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(tokens.accentSoft.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                            .clip(shape)
+                            .background(tokens.codeBlockBg)
+                            .border(1.dp, tokens.border, shape)
                             .drawBehind {
                                 drawLine(
                                     color = borderColor,
-                                    start = Offset(0f, 0f),
-                                    end = Offset(0f, size.height),
+                                    start = Offset(2.dp.toPx(), 0f),
+                                    end = Offset(2.dp.toPx(), size.height),
                                     strokeWidth = 4.dp.toPx()
                                 )
                             }
-                            .padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)
+                            .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)
                     ) {
                         RichInlineText(
                             segments = block.segments,
                             textColor = textColor,
-                            textStyle = baseStyle.copy(fontStyle = FontStyle.Italic)
+                            textStyle = scaledBase.copy(fontStyle = FontStyle.Italic)
                         )
                     }
                 }
@@ -135,13 +166,13 @@ fun MeloberryMarkdownText(
                                 Text(
                                     text = "•",
                                     color = tokens.accent,
-                                    style = baseStyle.copy(fontWeight = FontWeight.Bold),
+                                    style = scaledBase.copy(fontWeight = FontWeight.Bold),
                                     modifier = Modifier.padding(end = 8.dp)
                                 )
                                 RichInlineText(
                                     segments = item,
                                     textColor = textColor,
-                                    textStyle = baseStyle,
+                                    textStyle = scaledBase,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -155,13 +186,13 @@ fun MeloberryMarkdownText(
                                 Text(
                                     text = "${idx + 1}.",
                                     color = tokens.accent,
-                                    style = baseStyle.copy(fontWeight = FontWeight.SemiBold),
+                                    style = scaledBase.copy(fontWeight = FontWeight.SemiBold),
                                     modifier = Modifier.width(24.dp)
                                 )
                                 RichInlineText(
                                     segments = item,
                                     textColor = textColor,
-                                    textStyle = baseStyle,
+                                    textStyle = scaledBase,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -174,10 +205,10 @@ fun MeloberryMarkdownText(
 }
 
 @Composable
-private fun DisplayMathCard(tex: String, textColor: Color) {
+private fun DisplayMathCard(tex: String, textColor: Color, scale: Float) {
     val tokens = LocalMeloberryColors.current
     val density = LocalDensity.current
-    val textSizePx = with(density) { 19.sp.toPx() }
+    val textSizePx = with(density) { (19f * scale).sp.toPx() }
     val rendered = remember(tex, textSizePx, textColor.toArgb()) {
         NativeTeXRenderer.render(tex, textSizePx, textColor.toArgb(), isDisplay = true)
     }
@@ -188,7 +219,8 @@ private fun DisplayMathCard(tex: String, textColor: Color) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(10.dp),
-        color = tokens.background
+        color = tokens.background,
+        border = BorderStroke(1.dp, tokens.border)
     ) {
         Box(
             modifier = Modifier
@@ -219,9 +251,10 @@ private fun RichInlineText(
     val tokens = LocalMeloberryColors.current
     val density = LocalDensity.current
     val mathSizePx = with(density) { textStyle.fontSize.toPx() }
-    val codeBg = if (tokens.isDark) Color(0xFF222736) else Color(0xFFECEFF4)
+    val codeBg = tokens.accentSoft
+    val codeFg = tokens.accent
 
-    val (annotated, inlineContent) = remember(segments, mathSizePx, textColor.toArgb(), codeBg) {
+    val (annotated, inlineContent) = remember(segments, mathSizePx, textColor.toArgb(), codeBg, codeFg) {
         val contentMap = linkedMapOf<String, InlineTextContent>()
         var mathCounter = 0
 
@@ -242,6 +275,8 @@ private fun RichInlineText(
                     is InlineSegment.InlineCode -> builder.withStyle(
                         SpanStyle(
                             fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.SemiBold,
+                            color = codeFg,
                             background = codeBg,
                             fontSize = (textStyle.fontSize.value * 0.9f).sp
                         )

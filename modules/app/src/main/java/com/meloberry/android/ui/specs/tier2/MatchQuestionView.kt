@@ -8,9 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,9 +32,11 @@ import com.meloberry.android.domain.logic.MatchEvaluator
 import com.meloberry.android.domain.logic.Tier2Evaluation
 import com.meloberry.android.domain.model.PlayableSlide
 import com.meloberry.android.domain.model.SlideTelemetryRecord
+import com.meloberry.android.ui.components.MbyButton
+import com.meloberry.android.ui.components.MbyButtonVariant
+import com.meloberry.android.ui.components.MbyStudyCard
 import com.meloberry.android.ui.richtext.MeloberryMarkdownText
 import com.meloberry.android.ui.specs.tier1.FeedbackAndExplanationCard
-import com.meloberry.android.ui.specs.tier1.QuestionKindBadge
 import com.meloberry.android.ui.specs.tier1.baseTelemetryRecord
 import com.meloberry.android.ui.specs.tier1.lookupResolvedAssetFile
 import com.meloberry.android.ui.theme.LocalMeloberryColors
@@ -55,15 +54,13 @@ fun MatchQuestionView(
         question.payloadJson?.let { runCatching { SpecPayloadParser.parseMatch(it) }.getOrNull() }
     }
 
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = tokens.surface),
-        border = BorderStroke(1.dp, tokens.border)
+    MbyStudyCard(
+        typeLabel = "Match Pairs",
+        modifier = modifier
     ) {
         if (payload == null) {
-            Text("Match question payload missing.", modifier = Modifier.padding(16.dp), color = tokens.muted)
-            return@Card
+            Text("Match question payload missing.", color = tokens.muted)
+            return@MbyStudyCard
         }
 
         val badgePalette = listOf(
@@ -84,8 +81,7 @@ fun MatchQuestionView(
         var checkAttempts by remember(question.id) { mutableIntStateOf(0) }
         var firstTryCorrect by remember(question.id) { mutableStateOf<Boolean?>(null) }
 
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            QuestionKindBadge("Match Pairs")
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (!payload.title.isNullOrBlank()) {
                 MeloberryMarkdownText(
                     markdown = payload.title,
@@ -213,7 +209,7 @@ fun MatchQuestionView(
                 }
             }
 
-            Button(
+            MbyButton(
                 onClick = {
                     val eval = MatchEvaluator.evaluate(payload, pairings.toMap())
                     checkAttempts++
@@ -229,9 +225,10 @@ fun MatchQuestionView(
                         )
                     )
                 },
+                variant = MbyButtonVariant.Primary,
                 enabled = payload.pairs.isNotEmpty()
             ) {
-                Text(if (evaluation == null) "Check Answer" else "Check Again")
+                Text(if (evaluation == null) "Check Answer" else "Check Again", style = MaterialTheme.typography.labelLarge)
             }
 
             evaluation?.let { eval ->

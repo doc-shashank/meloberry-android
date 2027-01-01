@@ -14,9 +14,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,9 +36,11 @@ import com.meloberry.android.domain.logic.MechanismEvaluator
 import com.meloberry.android.domain.logic.Tier2Evaluation
 import com.meloberry.android.domain.model.PlayableSlide
 import com.meloberry.android.domain.model.SlideTelemetryRecord
+import com.meloberry.android.ui.components.MbyButton
+import com.meloberry.android.ui.components.MbyButtonVariant
+import com.meloberry.android.ui.components.MbyStudyCard
 import com.meloberry.android.ui.richtext.MeloberryMarkdownText
 import com.meloberry.android.ui.specs.tier1.FeedbackAndExplanationCard
-import com.meloberry.android.ui.specs.tier1.QuestionKindBadge
 import com.meloberry.android.ui.specs.tier1.QuestionPromptImage
 import com.meloberry.android.ui.specs.tier1.baseTelemetryRecord
 import com.meloberry.android.ui.theme.LocalMeloberryColors
@@ -60,15 +59,13 @@ fun MechanismQuestionView(
         question.payloadJson?.let { runCatching { SpecPayloadParser.parseMechanism(it) }.getOrNull() }
     }
 
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = tokens.surface),
-        border = BorderStroke(1.dp, tokens.border)
+    MbyStudyCard(
+        typeLabel = "Mechanism Pathway",
+        modifier = modifier
     ) {
         if (payload == null) {
-            Text("Mechanism payload missing.", modifier = Modifier.padding(16.dp), color = tokens.muted)
-            return@Card
+            Text("Mechanism payload missing.", color = tokens.muted)
+            return@MbyStudyCard
         }
 
         val orderedIds = remember(question.id) { mutableStateListOf<Int>() }
@@ -81,8 +78,7 @@ fun MechanismQuestionView(
         var checkAttempts by remember(question.id) { mutableIntStateOf(0) }
         var firstTryCorrect by remember(question.id) { mutableStateOf<Boolean?>(null) }
 
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            QuestionKindBadge("Mechanism Pathway")
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (!payload.title.isNullOrBlank()) {
                 MeloberryMarkdownText(
                     markdown = payload.title,
@@ -205,7 +201,7 @@ fun MechanismQuestionView(
                 }
             }
 
-            Button(
+            MbyButton(
                 onClick = {
                     val eval = MechanismEvaluator.evaluate(payload, orderedIds.toList())
                     checkAttempts++
@@ -221,9 +217,10 @@ fun MechanismQuestionView(
                         )
                     )
                 },
+                variant = MbyButtonVariant.Primary,
                 enabled = orderedIds.isNotEmpty()
             ) {
-                Text(if (evaluation == null) "Check Sequence" else "Check Again")
+                Text(if (evaluation == null) "Check Sequence" else "Check Again", style = MaterialTheme.typography.labelLarge)
             }
 
             evaluation?.let { eval ->

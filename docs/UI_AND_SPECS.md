@@ -21,14 +21,16 @@ Meloberry Android renders every screen, rich-text block, math formula, and inter
 
 ---
 
-## 2. Desktop-Parity Themes (`ui/theme/`)
+## 2. Desktop-Parity Themes & Design System (`ui/theme/` & `ui/components/`)
 
-Meloberry Android ships all **4 Desktop Studio themes** plus system-following mode:
+Meloberry Android ships all **4 Desktop Studio themes** plus system-following mode, paired with Desktop-inspired hairline cards, three-voice typography (italic display greetings, crisp sans UI, tabular monospace metrics), reactive edge-to-edge system bars, and persisted `ReaderScale` (`90%`, `100%`, `115%`, `130%`):
 - **Berry**
 - **Light**
 - **Dark**
 - **Paper**
 - **Follow System** (maps system light/dark to Light/Dark)
+
+Shared mobile- and tablet-adapted primitives live in `ui/components/` (`MbyTopBar`, `MbyBrandMark`, `MbyButton`, `MbySegmentedControl`, `MbyTextField`, `MbyPill`, `MbySurfaceCard`, `MbyProgressBar`, `MbyStudyCard`, and `MbyAppearanceSheet`).
 
 ---
 

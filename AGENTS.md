@@ -62,7 +62,7 @@ Project-Andorid/
         │       ├── MeloberryApplication.kt  # @HiltAndroidApp + Coil 3 SVG ImageLoader factory
         │       ├── di/                      # CoroutinesModule, DatabaseModule, RepositoryModule
         │       ├── domain/
-        │       │   ├── model/               # Pure immutable domain models (ThemeMode, Library, Sync, StudyContent)
+        │       │   ├── model/               # Pure immutable domain models (ThemeMode, ReaderScale, Library, Sync, StudyContent)
         │       │   ├── logic/               # Pure evaluators, SlideFlattener, StudyTimerTracker, TelemetryReportBuilder, LAN diff/merger/parser
         │       │   ├── repository/          # Domain repository interfaces (Theme, Package, StudySession, LanSync)
         │       │   └── usecase/             # Selective pure orchestration use cases
@@ -76,17 +76,18 @@ Project-Andorid/
         │       │   │   └── remote/          # LanSyncDtos, PinnedTlsOkHttpFactory, LanSyncRemoteDataSource, MdnsDesktopDiscovery
         │       │   └── repository/          # Default*Repository implementations (zero Context, injected dispatchers + @ApplicationScope)
         │       └── ui/
-        │           ├── MainViewModel.kt     # App-level theme + incoming .mbypkg URI state
-        │           ├── MeloberryApp.kt      # Type-safe NavHost + NavigationSuiteScaffold
+        │           ├── MainViewModel.kt     # App-level theme, reader scale, nav badges + incoming .mbypkg URI state
+        │           ├── MeloberryApp.kt      # Type-safe NavHost + Meloberry-styled NavigationSuiteScaffold + Appearance sheet
         │           ├── common/              # ID-backed UserMessage
+        │           ├── components/          # Shared Meloberry UI kit (MbyTopBar, MbyControls, MbyStudyCard, MbyAppearanceSheet)
         │           ├── navigation/          # @Serializable type-safe destinations
-        │           ├── library/             # LibraryUiState, LibraryViewModel (SavedStateHandle), LibraryRoute + LibraryScreen
-        │           ├── player/              # StudyPlayerUiState, StudyPlayerViewModel (SavedStateHandle), StudyPlayerRoute + StudyPlayerScreen
+        │           ├── library/             # LibraryUiState, LibraryViewModel (SavedStateHandle), HomeGreeting, LibraryRoute + LibraryScreen
+        │           ├── player/              # StudyPlayerUiState, StudyPlayerViewModel, StudyPlayerRoute/Screen, PlayerBottomDock, SlideGridSheet, CompletionSummaryView
         │           ├── review/              # ReviewUiState, ReviewViewModel, ReviewRoute + ReviewDashboardScreen
         │           ├── sync/                # SyncUiState, SyncViewModel, SyncRoute + SyncScreen + QrScannerDialog
-        │           ├── richtext/            # Native Markdown + KaTeX-subset TeX renderer
+        │           ├── richtext/            # Native Markdown + KaTeX-subset TeX renderer (ReaderScale-aware)
         │           ├── specs/               # Tier 1 & Tier 2 native Compose renderers for all 18 content specs
-        │           └── theme/               # 4 desktop-parity themes (Berry, Light, Dark, Paper) + FollowSystem
+        │           └── theme/               # 4 desktop-parity themes (Berry, Light, Dark, Paper) + FollowSystem, Typography, Shapes & Motion
         └── test/java/com/meloberry/android/
             ├── architecture/                # ArchitectureRulesTest (11 automated layer/concurrency/UDF/main-safety rules)
             ├── fakes/                       # MainDispatcherRule, FakeRepositories, FakeDataSources

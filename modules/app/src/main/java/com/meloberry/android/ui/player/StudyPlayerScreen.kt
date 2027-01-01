@@ -1,6 +1,11 @@
 package com.meloberry.android.ui.player
 
 import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,55 +19,47 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,12 +70,20 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.core.layout.WindowWidthSizeClass
+import com.meloberry.android.R
 import com.meloberry.android.data.model.ArticleBlockPackageDto
 import com.meloberry.android.data.model.ArticleLinkCardDto
 import com.meloberry.android.data.model.QuestionPackageDto
 import com.meloberry.android.domain.model.PlayableSlide
-import com.meloberry.android.domain.model.SessionAnalysisReportDto
+import com.meloberry.android.domain.model.ReaderScale
 import com.meloberry.android.domain.model.SlideTelemetryRecord
+import com.meloberry.android.domain.model.ThemeMode
+import com.meloberry.android.ui.components.MbyAppearanceSheet
+import com.meloberry.android.ui.components.MbyButton
+import com.meloberry.android.ui.components.MbyButtonVariant
+import com.meloberry.android.ui.components.MbyIconActionButton
+import com.meloberry.android.ui.components.MbyStudyCard
+import com.meloberry.android.ui.components.MbyTopBar
 import com.meloberry.android.ui.richtext.MeloberryMarkdownText
 import com.meloberry.android.ui.specs.tier1.AssertionReasonQuestionView
 import com.meloberry.android.ui.specs.tier1.CalloutBlockView
@@ -100,11 +105,19 @@ import com.meloberry.android.ui.specs.tier2.MatchQuestionView
 import com.meloberry.android.ui.specs.tier2.MechanismQuestionView
 import com.meloberry.android.ui.specs.tier2.RelabelQuestionView
 import com.meloberry.android.ui.theme.LocalMeloberryColors
+import com.meloberry.android.ui.theme.LocalMeloberryTextStyles
+import com.meloberry.android.ui.theme.MeloberryMotion
+import com.meloberry.android.ui.theme.MeloberryShapeTokens
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
 @Composable
 fun StudyPlayerRoute(
+    themeMode: ThemeMode,
+    readerScale: ReaderScale,
+    onSelectTheme: (ThemeMode) -> Unit,
+    onSelectReaderScale: (ReaderScale) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: StudyPlayerViewModel = hiltViewModel()
@@ -112,6 +125,16 @@ fun StudyPlayerRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
+    var elapsedActiveMs by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(uiState.isLoading, uiState.completedReport) {
+        if (!uiState.isLoading && uiState.completedReport == null && uiState.slides.isNotEmpty()) {
+            while (true) {
+                elapsedActiveMs = viewModel.getActiveElapsedMs()
+                delay(1_000L)
+            }
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -147,6 +170,11 @@ fun StudyPlayerRoute(
 
     StudyPlayerScreen(
         uiState = uiState,
+        themeMode = themeMode,
+        readerScale = readerScale,
+        elapsedActiveMs = elapsedActiveMs,
+        onSelectTheme = onSelectTheme,
+        onSelectReaderScale = onSelectReaderScale,
         onBack = onBack,
         onSlideChanged = viewModel::onSlideChanged,
         onUserInteraction = viewModel::onUserInteraction,
@@ -155,6 +183,7 @@ fun StudyPlayerRoute(
         onRecordOutcome = viewModel::recordSlideOutcome,
         onCompleteSession = viewModel::completeSession,
         onDismissSummary = viewModel::dismissSummary,
+        onDismissResumeBanner = viewModel::dismissResumeBanner,
         onRequestShareAnalysis = viewModel::requestShareAnalysis,
         onMessageShown = viewModel::onMessageShown,
         modifier = modifier
@@ -165,6 +194,11 @@ fun StudyPlayerRoute(
 @Composable
 fun StudyPlayerScreen(
     uiState: StudyPlayerUiState,
+    themeMode: ThemeMode,
+    readerScale: ReaderScale,
+    elapsedActiveMs: Long,
+    onSelectTheme: (ThemeMode) -> Unit,
+    onSelectReaderScale: (ReaderScale) -> Unit,
     onBack: () -> Unit,
     onSlideChanged: (Int) -> Unit,
     onUserInteraction: () -> Unit,
@@ -173,14 +207,19 @@ fun StudyPlayerScreen(
     onRecordOutcome: (SlideTelemetryRecord) -> Unit,
     onCompleteSession: () -> Unit,
     onDismissSummary: () -> Unit,
+    onDismissResumeBanner: () -> Unit,
     onRequestShareAnalysis: () -> Unit,
     onMessageShown: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalMeloberryColors.current
+    val textStyles = LocalMeloberryTextStyles.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    var showOutline by remember { mutableStateOf(false) }
+    var showNavigator by remember { mutableStateOf(false) }
+    var navigatorInitialTab by remember { mutableStateOf(SlideNavigatorTab.Outline) }
+    var showReaderSettings by remember { mutableStateOf(false) }
+    var wideReading by rememberSaveable { mutableStateOf(false) }
 
     val currentMessage = uiState.userMessages.firstOrNull()
     LaunchedEffect(currentMessage?.id) {
@@ -202,18 +241,20 @@ fun StudyPlayerScreen(
         return
     }
 
-    if (uiState.error != null) {
+    if (uiState.error != null || uiState.slides.isEmpty()) {
         Scaffold(
             modifier = modifier,
             containerColor = tokens.background,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
-                TopAppBar(
-                    title = { Text(uiState.sessionTitle) },
+                MbyTopBar(
+                    title = uiState.sessionTitle.ifBlank { "Study Session" },
                     navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
+                        MbyIconActionButton(
+                            painter = painterResource(R.drawable.ic_mby_back),
+                            contentDescription = "Back",
+                            onClick = onBack
+                        )
                     }
                 )
             }
@@ -225,41 +266,17 @@ fun StudyPlayerScreen(
                     .padding(24.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(uiState.error, color = tokens.bad, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    text = uiState.error ?: "This session has no slides yet.",
+                    color = if (uiState.error != null) tokens.bad else tokens.muted,
+                    style = MaterialTheme.typography.bodyLarge
+                )
             }
         }
         return
     }
 
     val slides = uiState.slides
-    if (slides.isEmpty()) {
-        Scaffold(
-            modifier = modifier,
-            containerColor = tokens.background,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            topBar = {
-                TopAppBar(
-                    title = { Text(uiState.sessionTitle) },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
-                    }
-                )
-            }
-        ) { padding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("This session has no slides yet.", color = tokens.muted)
-            }
-        }
-        return
-    }
-
     val pagerState = rememberPagerState(
         initialPage = uiState.initialSlideIndex.coerceIn(0, slides.lastIndex),
         pageCount = { slides.size }
@@ -276,22 +293,46 @@ fun StudyPlayerScreen(
         Scaffold(
             modifier = modifier,
             containerColor = tokens.background,
-            snackbarHost = { SnackbarHost(snackbarHostState) }
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            topBar = {
+                MbyTopBar(
+                    title = uiState.sessionTitle,
+                    subtitle = "Completed",
+                    navigationIcon = {
+                        MbyIconActionButton(
+                            painter = painterResource(R.drawable.ic_mby_back),
+                            contentDescription = "Back to Library",
+                            onClick = onBack
+                        )
+                    }
+                )
+            }
         ) { innerPadding ->
             CompletionSummaryView(
                 report = report,
+                slides = slides,
+                slideStatuses = uiState.slideStatuses,
                 onShareAnalysis = onRequestShareAnalysis,
                 onDone = onBack,
                 onKeepReviewing = onDismissSummary,
+                onJumpToSlide = { target ->
+                    onDismissSummary()
+                    if (target in slides.indices) {
+                        scope.launch { pagerState.animateScrollToPage(target) }
+                    }
+                },
                 modifier = Modifier.padding(innerPadding)
             )
         }
         return
     }
 
+    val widthClass = currentWindowAdaptiveInfo().windowSizeClass.windowWidthSizeClass
+    val isMediumOrWider = widthClass != WindowWidthSizeClass.COMPACT
+    val isWideTablet = widthClass == WindowWidthSizeClass.EXPANDED
     val progressFraction = (pagerState.currentPage + 1).toFloat() / slides.size.toFloat()
-    val isWideTablet = currentWindowAdaptiveInfo()
-        .windowSizeClass.windowWidthSizeClass == WindowWidthSizeClass.EXPANDED
+    val currentSlide = slides[pagerState.currentPage.coerceIn(0, slides.lastIndex)]
+    val readingMaxWidth = if (isWideTablet && wideReading) 1040.dp else 760.dp
 
     Box(
         modifier = modifier
@@ -310,214 +351,261 @@ fun StudyPlayerScreen(
             containerColor = tokens.background,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
-                Column {
-                    TopAppBar(
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = tokens.surface,
-                            titleContentColor = tokens.text
-                        ),
-                        navigationIcon = {
-                            IconButton(onClick = onBack) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Library")
-                            }
-                        },
-                        title = {
-                            Column {
+                MbyTopBar(
+                    title = uiState.sessionTitle,
+                    bottomProgressFraction = progressFraction,
+                    navigationIcon = {
+                        MbyIconActionButton(
+                            painter = painterResource(R.drawable.ic_mby_back),
+                            contentDescription = "Back to Library",
+                            onClick = onBack
+                        )
+                    },
+                    titleContent = {
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    navigatorInitialTab = SlideNavigatorTab.Outline
+                                    showNavigator = !showNavigator
+                                }
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Text(
+                                text = uiState.sessionTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = tokens.accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                                 Text(
-                                    uiState.sessionTitle,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    "Slide ${pagerState.currentPage + 1} of ${slides.size}",
+                                    text = currentSlide.title,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = tokens.muted
+                                    color = tokens.muted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
-                            }
-                        },
-                        actions = {
-                            IconButton(onClick = { showOutline = !showOutline }) {
-                                Icon(Icons.AutoMirrored.Filled.FormatListBulleted, contentDescription = "Slide outline")
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    contentDescription = "Switch slide",
+                                    tint = tokens.accent,
+                                    modifier = Modifier.size(15.dp)
+                                )
                             }
                         }
-                    )
-                    LinearProgressIndicator(
-                        progress = { progressFraction },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp),
-                        color = tokens.accent,
-                        trackColor = tokens.border
-                    )
-                }
-            },
-            bottomBar = {
-                Surface(color = tokens.surface, tonalElevation = 2.dp) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                scope.launch {
-                                    pagerState.animateScrollToPage((pagerState.currentPage - 1).coerceAtLeast(0))
-                                }
-                            },
-                            enabled = pagerState.currentPage > 0
+                    },
+                    actions = {
+                        // Compact tabular study timer badge (.mby-idle-cue)
+                        Surface(
+                            shape = RoundedCornerShape(7.dp),
+                            color = tokens.background,
+                            border = BorderStroke(1.dp, tokens.border)
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Prev")
+                            Text(
+                                text = formatCompactTimer(elapsedActiveMs),
+                                style = textStyles.tabularBadge,
+                                color = tokens.muted,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
                         }
 
-                        if (pagerState.currentPage == slides.lastIndex) {
-                            Button(onClick = onCompleteSession) {
-                                Icon(Icons.Default.CheckCircle, contentDescription = null)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Finish")
-                            }
-                        } else {
-                            Button(onClick = {
-                                scope.launch {
-                                    pagerState.animateScrollToPage((pagerState.currentPage + 1).coerceAtMost(slides.lastIndex))
-                                }
-                            }) {
-                                Text("Next")
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
-                            }
+                        MbyIconActionButton(
+                            painter = painterResource(R.drawable.ic_mby_sliders),
+                            contentDescription = "Reader & Theme Settings",
+                            onClick = { showReaderSettings = true },
+                            active = showReaderSettings
+                        )
+
+                        if (isWideTablet) {
+                            MbyIconActionButton(
+                                painter = painterResource(R.drawable.ic_mby_outline),
+                                contentDescription = "Toggle Slide Outline",
+                                onClick = {
+                                    navigatorInitialTab = SlideNavigatorTab.Outline
+                                    showNavigator = !showNavigator
+                                },
+                                active = showNavigator
+                            )
                         }
                     }
-                }
+                )
+            },
+            bottomBar = {
+                PlayerBottomDock(
+                    currentIndex = pagerState.currentPage,
+                    totalSlides = slides.size,
+                    slideStatuses = uiState.slideStatuses,
+                    showInlineStrip = isMediumOrWider,
+                    onPrevious = {
+                        scope.launch {
+                            pagerState.animateScrollToPage((pagerState.currentPage - 1).coerceAtLeast(0))
+                        }
+                    },
+                    onNext = {
+                        scope.launch {
+                            pagerState.animateScrollToPage((pagerState.currentPage + 1).coerceAtMost(slides.lastIndex))
+                        }
+                    },
+                    onFinish = onCompleteSession,
+                    onSelectSlide = { idx ->
+                        scope.launch { pagerState.animateScrollToPage(idx) }
+                    },
+                    onOpenSlideGrid = {
+                        navigatorInitialTab = SlideNavigatorTab.Grid
+                        showNavigator = true
+                    }
+                )
             }
         ) { innerPadding ->
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (isWideTablet && showOutline) {
-                    SlideOutlineContent(
-                        slides = slides,
-                        currentIndex = pagerState.currentPage,
-                        onSelectSlide = { idx ->
-                            scope.launch { pagerState.animateScrollToPage(idx) }
-                        },
-                        modifier = Modifier
-                            .width(260.dp)
-                            .fillMaxHeight()
-                            .background(tokens.surface)
-                    )
-                    VerticalDivider(color = tokens.border)
-                }
-
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                ) { pageIndex ->
-                    val slide = slides[pageIndex]
-                    val revealedStep = uiState.revealedStageBySlide[pageIndex] ?: 0
-                    SlidePageBody(
-                        slide = slide,
-                        allSlides = slides,
-                        resolvedAssetPaths = uiState.resolvedAssetPaths,
-                        revealedStageStep = revealedStep,
-                        onRevealNext = { stages -> onRevealNextStage(pageIndex, stages) },
-                        onRevealAll = { stages -> onRevealAllStages(pageIndex, stages) },
-                        onRecordOutcome = onRecordOutcome,
-                        onJumpToSlide = { target ->
-                            if (target in slides.indices) {
-                                scope.launch { pagerState.animateScrollToPage(target) }
-                            }
-                        }
-                    )
-                }
-            }
-        }
-
-        if (!isWideTablet && showOutline) {
-            ModalBottomSheet(
-                onDismissRequest = { showOutline = false },
-                containerColor = tokens.surface
-            ) {
-                SlideOutlineContent(
-                    slides = slides,
-                    currentIndex = pagerState.currentPage,
-                    onSelectSlide = { idx ->
-                        showOutline = false
-                        scope.launch { pagerState.animateScrollToPage(idx) }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 24.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SlideOutlineContent(
-    slides: List<PlayableSlide>,
-    currentIndex: Int,
-    onSelectSlide: (Int) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val tokens = LocalMeloberryColors.current
-    Column(modifier = modifier.padding(12.dp)) {
-        Text(
-            "Session Outline",
-            style = MaterialTheme.typography.titleMedium,
-            color = tokens.text,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-        )
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            items(slides, key = { it.slideIndex }) { slide ->
-                val selected = slide.slideIndex == currentIndex
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onSelectSlide(slide.slideIndex) },
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (selected) tokens.accentSoft else tokens.surface
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "${slide.slideIndex + 1}.",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (selected) tokens.accent else tokens.muted,
-                            modifier = Modifier.width(26.dp)
+                Row(modifier = Modifier.fillMaxSize()) {
+                    if (isWideTablet && showNavigator) {
+                        SlideOutlineAndGridContent(
+                            slides = slides,
+                            currentIndex = pagerState.currentPage,
+                            slideStatuses = uiState.slideStatuses,
+                            onSelectSlide = { idx ->
+                                scope.launch { pagerState.animateScrollToPage(idx) }
+                            },
+                            initialTab = navigatorInitialTab,
+                            modifier = Modifier
+                                .width(280.dp)
+                                .fillMaxHeight()
+                                .background(tokens.surface)
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                slide.title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = tokens.text,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        VerticalDivider(thickness = 1.dp, color = tokens.border)
+                    }
+
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    ) { pageIndex ->
+                        val slide = slides[pageIndex]
+                        val revealedStep = uiState.revealedStageBySlide[pageIndex] ?: 0
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 16.dp),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            SlidePageBody(
+                                slide = slide,
+                                allSlides = slides,
+                                resolvedAssetPaths = uiState.resolvedAssetPaths,
+                                revealedStageStep = revealedStep,
+                                onRevealNext = { stages -> onRevealNextStage(pageIndex, stages) },
+                                onRevealAll = { stages -> onRevealAllStages(pageIndex, stages) },
+                                onRecordOutcome = onRecordOutcome,
+                                onJumpToSlide = { target ->
+                                    if (target in slides.indices) {
+                                        scope.launch { pagerState.animateScrollToPage(target) }
+                                    }
+                                },
+                                modifier = Modifier.widthIn(max = readingMaxWidth)
                             )
-                            val subtitle = when (slide) {
-                                is PlayableSlide.ArticleSlide -> "Article · ${slide.blocks.size} blocks"
-                                is PlayableSlide.QuestionSlide -> slide.question.questionType
-                                is PlayableSlide.CaseStudySlide -> "Case Study · ${slide.questions.size} q"
-                            }
+                        }
+                    }
+                }
+
+                // Floating resume toast pill (.mby-resume-banner)
+                AnimatedVisibility(
+                    visible = uiState.showResumeBanner,
+                    enter = fadeIn(MeloberryMotion.standardTween()) + slideInVertically { it / 2 },
+                    exit = fadeOut(MeloberryMotion.fastTween()) + slideOutVertically { it / 2 },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 12.dp, start = 16.dp, end = 16.dp)
+                ) {
+                    Surface(
+                        shape = MeloberryShapeTokens.Pill,
+                        color = tokens.surface,
+                        border = BorderStroke(1.dp, tokens.accentBorder),
+                        shadowElevation = 4.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             Text(
-                                subtitle,
+                                text = "Resumed at Slide ${uiState.initialSlideIndex + 1}",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = tokens.muted
+                                color = tokens.text
+                            )
+                            Text(
+                                text = "Start over",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = tokens.accent,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        onDismissResumeBanner()
+                                        scope.launch { pagerState.animateScrollToPage(0) }
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Dismiss resume notice",
+                                tint = tokens.muted,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clickable(onClick = onDismissResumeBanner)
                             )
                         }
                     }
                 }
             }
+        }
+
+        if (!isWideTablet && showNavigator) {
+            ModalBottomSheet(
+                onDismissRequest = { showNavigator = false },
+                containerColor = tokens.surface,
+                shape = MeloberryShapeTokens.Sheet
+            ) {
+                SlideOutlineAndGridContent(
+                    slides = slides,
+                    currentIndex = pagerState.currentPage,
+                    slideStatuses = uiState.slideStatuses,
+                    onSelectSlide = { idx ->
+                        showNavigator = false
+                        scope.launch { pagerState.animateScrollToPage(idx) }
+                    },
+                    initialTab = navigatorInitialTab,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 20.dp)
+                )
+            }
+        }
+
+        if (showReaderSettings) {
+            MbyAppearanceSheet(
+                themeMode = themeMode,
+                readerScale = readerScale,
+                onSelectTheme = onSelectTheme,
+                onSelectReaderScale = onSelectReaderScale,
+                onDismiss = { showReaderSettings = false },
+                showWideToggle = isWideTablet,
+                wideReading = wideReading,
+                onToggleWideReading = { wideReading = it }
+            )
         }
     }
 }
@@ -531,41 +619,54 @@ private fun SlidePageBody(
     onRevealNext: (List<Int>) -> Unit,
     onRevealAll: (List<Int>) -> Unit,
     onRecordOutcome: (SlideTelemetryRecord) -> Unit,
-    onJumpToSlide: (Int) -> Unit
+    onJumpToSlide: (Int) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val tokens = LocalMeloberryColors.current
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         when (slide) {
             is PlayableSlide.ArticleSlide -> {
-                Text(slide.title, style = MaterialTheme.typography.headlineMedium, color = tokens.text)
-                val maxStageValue = slide.stageIndices.getOrNull(
-                    revealedStageStep.coerceIn(0, (slide.stageIndices.size - 1).coerceAtLeast(0))
-                ) ?: Int.MAX_VALUE
-                val visibleBlocks = slide.blocks.filter { it.stageIndex <= maxStageValue }
-                visibleBlocks.forEach { block ->
-                    ArticleBlockDispatcher(
-                        block = block,
-                        resolvedAssetPaths = resolvedAssetPaths,
-                        allSlides = allSlides,
-                        onJumpToSlide = onJumpToSlide
+                MbyStudyCard(typeLabel = "Article") {
+                    Text(
+                        text = slide.title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = tokens.text
                     )
-                }
-                if (slide.links.isNotEmpty() && revealedStageStep >= slide.stageIndices.lastIndex.coerceAtLeast(0)) {
-                    LinkBlockView(cards = slide.links, allSlides = allSlides, onJumpToSlide = onJumpToSlide)
-                }
-                if (slide.stageIndices.size > 1 && revealedStageStep < slide.stageIndices.lastIndex) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { onRevealNext(slide.stageIndices) }) {
-                            Text("Reveal Next Step (${revealedStageStep + 1}/${slide.stageIndices.size})")
-                        }
-                        TextButton(onClick = { onRevealAll(slide.stageIndices) }) {
-                            Text("Show All")
+                    val maxStageValue = slide.stageIndices.getOrNull(
+                        revealedStageStep.coerceIn(0, (slide.stageIndices.size - 1).coerceAtLeast(0))
+                    ) ?: Int.MAX_VALUE
+                    val visibleBlocks = slide.blocks.filter { it.stageIndex <= maxStageValue }
+                    visibleBlocks.forEach { block ->
+                        ArticleBlockDispatcher(
+                            block = block,
+                            resolvedAssetPaths = resolvedAssetPaths,
+                            allSlides = allSlides,
+                            onJumpToSlide = onJumpToSlide
+                        )
+                    }
+                    if (slide.links.isNotEmpty() && revealedStageStep >= slide.stageIndices.lastIndex.coerceAtLeast(0)) {
+                        LinkBlockView(cards = slide.links, allSlides = allSlides, onJumpToSlide = onJumpToSlide)
+                    }
+                    if (slide.stageIndices.size > 1 && revealedStageStep < slide.stageIndices.lastIndex) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MbyButton(
+                                onClick = { onRevealNext(slide.stageIndices) },
+                                variant = MbyButtonVariant.Primary
+                            ) {
+                                Text(
+                                    "Reveal Next (${revealedStageStep + 1}/${slide.stageIndices.size})",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                            MbyButton(
+                                onClick = { onRevealAll(slide.stageIndices) },
+                                variant = MbyButtonVariant.Secondary
+                            ) {
+                                Text("Show All", style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                     }
                 }
@@ -588,7 +689,7 @@ private fun SlidePageBody(
                 )
             }
         }
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(16.dp))
     }
 }
 
@@ -622,11 +723,11 @@ fun ArticleBlockDispatcher(
         }
         else -> {
             val tokens = LocalMeloberryColors.current
-            Card(
+            Surface(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = tokens.surface),
+                color = tokens.background,
                 border = BorderStroke(1.dp, tokens.border),
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(12.dp)
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (!block.title.isNullOrBlank()) {
@@ -691,7 +792,7 @@ fun QuestionSlideDispatcher(
             resolvedAssetPaths = resolvedAssetPaths,
             onRecordOutcome = onRecordOutcome
         )
-        "relabel", "relabelimage" -> RelabelQuestionView(
+        "relabel" -> RelabelQuestionView(
             slide = slide,
             question = question,
             resolvedAssetPaths = resolvedAssetPaths,
@@ -722,99 +823,13 @@ fun QuestionSlideDispatcher(
         )
         else -> {
             val tokens = LocalMeloberryColors.current
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = tokens.surface),
-                border = BorderStroke(1.dp, tokens.border),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Surface(color = tokens.accentSoft, shape = RoundedCornerShape(999.dp)) {
-                        Text(
-                            question.questionType,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = tokens.accent
-                        )
-                    }
-                    Text(
-                        "Interactive ${question.questionType} renderer unavailable.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = tokens.muted
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CompletionSummaryView(
-    report: SessionAnalysisReportDto,
-    onShareAnalysis: () -> Unit,
-    onDone: () -> Unit,
-    onKeepReviewing: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val tokens = LocalMeloberryColors.current
-    val summary = report.summary
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(tokens.background)
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Spacer(modifier = Modifier.height(24.dp))
-        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = tokens.ok, modifier = Modifier.height(56.dp))
-        Text("Session Complete", style = MaterialTheme.typography.headlineMedium, color = tokens.text)
-        Text(
-            "Completed — saved locally & pending Desktop sync",
-            style = MaterialTheme.typography.bodyMedium,
-            color = tokens.muted
-        )
-
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = tokens.surface),
-            border = BorderStroke(1.dp, tokens.border)
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SummaryStatRow("Active Study Time", "${(report.totalDurationMs / 1000L)}s")
-                SummaryStatRow(
-                    "Graded Accuracy",
-                    if (summary.gradedTotal > 0) "${summary.gradedCorrectFinal}/${summary.gradedTotal} (${summary.gradedAccuracyPercent.toInt()}%)" else "—"
+            MbyStudyCard(typeLabel = question.questionType) {
+                Text(
+                    "Interactive ${question.questionType} renderer unavailable.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.muted
                 )
-                SummaryStatRow("Flashcards Rated", "${summary.flashcardTotal}")
-                SummaryStatRow("Articles Viewed", "${summary.articleSlidesViewed}")
-                SummaryStatRow("Weak Items Flagged", "${report.weakItemIds.size}")
             }
         }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = onShareAnalysis) {
-                Icon(Icons.Default.Share, contentDescription = null)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Share .analysis.json")
-            }
-            Button(onClick = onDone) {
-                Text("Back to Library")
-            }
-        }
-        TextButton(onClick = onKeepReviewing) {
-            Text("Keep Reviewing Slides")
-        }
-    }
-}
-
-@Composable
-private fun SummaryStatRow(label: String, value: String) {
-    val tokens = LocalMeloberryColors.current
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = tokens.muted)
-        Text(value, style = MaterialTheme.typography.titleMedium, color = tokens.text)
     }
 }
