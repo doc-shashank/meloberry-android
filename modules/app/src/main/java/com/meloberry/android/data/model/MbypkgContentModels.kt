@@ -93,7 +93,6 @@ data class ArticleBlockPackageDto(
 @Serializable
 data class QuizPackageDto(
     val id: String,
-    val quizType: String = "Mixed",
     val questions: List<QuestionPackageDto> = emptyList(),
     val name: String? = null,
     val description: String? = null

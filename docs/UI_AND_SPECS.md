@@ -18,6 +18,7 @@ Meloberry Android renders every screen, rich-text block, math formula, and inter
 | **Study Player** | `ui/player/` | Slide-by-slide study player (`SlideFlattener`), active study timer (`StudyTimerTracker`), resume bookmarks, interactive grading, and `SessionAnalysisReport` recording/sharing. |
 | **Review Dashboard** | `ui/review/` | Daily due count, one-tap Review & Cram launches, 14-day review forecast, accuracy trends, topic mastery, leech items, and offline-capable exam target management. |
 | **LAN Sync** | `ui/sync/` | CameraX + ZXing QR pairing (`QrScannerDialog`), mDNS desktop discovery, certificate-pinned Wi-Fi sync, catalog pull, and telemetry outbox flush. |
+| **Desktop Capture** | `ui/capture/` | Ephemeral QR phone-to-desktop camera/gallery capture (`DesktopCaptureScreen`) for uploading handwritten Free Recall photos directly to a Desktop session over pinned-TLS LAN. |
 
 ---
 
@@ -44,12 +45,12 @@ Shared mobile- and tablet-adapted primitives live in `ui/components/` (`MbyTopBa
 
 ## 4. Interactive Content Specs (`ui/specs/`)
 
-All **18 Meloberry content specs** are implemented natively across two tiers, backed by pure-Kotlin evaluators in `domain/logic/` (`Tier1Evaluators.kt`, `Tier2Evaluators.kt`):
+All **19 Meloberry content specs** are implemented natively across two tiers, backed by pure-Kotlin evaluators in `domain/logic/` (`Tier1Evaluators.kt`, `Tier2Evaluators.kt`):
 
 ### Article Blocks (7)
 - **Tier 1 (`ui/specs/tier1/`):** `text` (`TextBlockView`), `image` (`ImageBlockView`), `callout` (`CalloutBlockView`), `table` (`TableBlockView`), `reveal` (`RevealBlockView`), `link` (`LinkBlockView`).
 - **Tier 2 (`ui/specs/tier2/`):** `diagram-explore` (`DiagramExploreBlockView`).
 
-### Interactive Questions (11) & Case Studies
-- **Tier 1 (`ui/specs/tier1/`):** `mcq`, `flashcard` (4-level recall ratings), `fill-blank`, `assertion-reason`, `numeric`, `spot-error`.
+### Interactive Questions (12) & Case Studies
+- **Tier 1 (`ui/specs/tier1/`):** `mcq`, `flashcard` (4-level recall ratings), `fill-blank`, `assertion-reason`, `numeric`, `spot-error`, `free-recall` (open-ended written recall with model answer toggle, rubric key points, and 4-tier self-rating).
 - **Tier 2 (`ui/specs/tier2/`):** `match`, `classify`, `diff`, `mechanism`, `relabel`, plus multi-part `caseStudy` (`CaseStudyView`).

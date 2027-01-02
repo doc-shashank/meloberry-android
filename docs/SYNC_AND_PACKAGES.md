@@ -1,6 +1,6 @@
 # Packages (`.mbypkg`), Telemetry & LAN Sync Contract
 
-Meloberry Android maintains strict wire-contract compatibility with **Meloberry Desktop** across `.mbypkg` archives, `SessionAnalysisReport` telemetry, and TLS-pinned LAN Sync.
+Meloberry Android maintains strict wire-contract compatibility with **[Meloberry Desktop](https://github.com/doc-shashank/meloberry)** across `.mbypkg` archives, `SessionAnalysisReport` telemetry, TLS-pinned LAN Sync, and the ephemeral QR Phone Capture Bridge.
 
 ---
 
@@ -45,3 +45,9 @@ All sync traffic stays on the user's local Wi-Fi network with zero cloud servers
 | `GET /api/lan/sessions/{id}/package` | Download a `.mbypkg` bundle for a session. |
 | `GET /api/lan/review/deck` | Pull a generated daily review or cram `.mbypkg` deck. |
 | `PUT /api/lan/review/exams/{ws}` | Sync offline-merged exam target dates (`ExamTargetOfflineMerger`). |
+
+---
+
+## 4. Ephemeral QR Phone Capture Bridge
+
+When attempting a Free Recall question on Desktop (in Studio or a standalone WebApp), the user can scan the one-time capture QR code from Meloberry Android (`ui/capture/DesktopCaptureScreen.kt`) to snap or pick handwritten answer photos and upload them directly to Desktop over pinned-TLS LAN (with live state sync, delete support, and a 30 MB total size cap).
