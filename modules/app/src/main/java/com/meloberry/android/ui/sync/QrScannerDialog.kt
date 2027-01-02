@@ -49,7 +49,9 @@ import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
+import com.meloberry.android.domain.logic.CaptureUriParser
 import com.meloberry.android.domain.logic.PairingUriParser
+import com.meloberry.android.domain.model.CaptureQrData
 import com.meloberry.android.domain.model.PairingQrData
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -57,6 +59,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 @Composable
 fun QrScannerDialog(
     onQrScanned: (PairingQrData) -> Unit,
+    onCaptureQrScanned: (CaptureQrData) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -139,10 +142,17 @@ fun QrScannerDialog(
                                             reader.reset()
                                             val text = result?.text
                                             if (!text.isNullOrBlank()) {
-                                                val parsed = PairingUriParser.parse(text)
-                                                if (parsed != null && handled.compareAndSet(false, true)) {
+                                                val parsedPair = PairingUriParser.parse(text)
+                                                if (parsedPair != null && handled.compareAndSet(false, true)) {
                                                     ContextCompat.getMainExecutor(ctx).execute {
-                                                        onQrScanned(parsed)
+                                                        onQrScanned(parsedPair)
+                                                    }
+                                                } else {
+                                                    val parsedCapture = CaptureUriParser.parse(text)
+                                                    if (parsedCapture != null && handled.compareAndSet(false, true)) {
+                                                        ContextCompat.getMainExecutor(ctx).execute {
+                                                            onCaptureQrScanned(parsedCapture)
+                                                        }
                                                     }
                                                 }
                                             }
@@ -203,7 +213,7 @@ fun QrScannerDialog(
             ) {
                 Column(modifier = Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        "Point at the QR code in Meloberry Studio → Settings → Android Companion",
+                        "Point at a Meloberry Pairing QR or Desktop Capture QR code",
                         color = Color.White,
                         style = MaterialTheme.typography.bodyMedium
                     )

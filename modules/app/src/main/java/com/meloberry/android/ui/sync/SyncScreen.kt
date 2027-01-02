@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.meloberry.android.R
+import com.meloberry.android.domain.model.CaptureQrData
 import com.meloberry.android.domain.model.DiscoveredDesktop
 import com.meloberry.android.domain.model.PairingQrData
 import com.meloberry.android.domain.model.ReaderScale
@@ -84,6 +85,7 @@ fun SyncRoute(
     readerScale: ReaderScale,
     onSelectTheme: (ThemeMode) -> Unit,
     onSelectReaderScale: (ReaderScale) -> Unit,
+    onCaptureQrScanned: (CaptureQrData) -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: SyncViewModel = hiltViewModel()
 ) {
@@ -102,6 +104,7 @@ fun SyncRoute(
         onSelectReaderScale = onSelectReaderScale,
         onPairWithLink = { link -> viewModel.pairWithLink(link) },
         onPairWithQr = { qr -> viewModel.pairWithQr(qr) },
+        onCaptureQrScanned = onCaptureQrScanned,
         onSyncNow = viewModel::syncNow,
         onUnpair = viewModel::unpair,
         onTogglePin = viewModel::togglePin,
@@ -119,6 +122,7 @@ fun SyncScreen(
     onSelectReaderScale: (ReaderScale) -> Unit,
     onPairWithLink: (String) -> Unit,
     onPairWithQr: (PairingQrData) -> Unit,
+    onCaptureQrScanned: (CaptureQrData) -> Unit = {},
     onSyncNow: () -> Unit,
     onUnpair: () -> Unit,
     onTogglePin: (RemoteCatalogSession, Boolean) -> Unit,
@@ -555,6 +559,10 @@ fun SyncScreen(
             onQrScanned = { qr ->
                 showScanner = false
                 onPairWithQr(qr)
+            },
+            onCaptureQrScanned = { qr ->
+                showScanner = false
+                onCaptureQrScanned(qr)
             },
             onDismiss = { showScanner = false }
         )

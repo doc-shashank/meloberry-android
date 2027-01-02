@@ -52,6 +52,9 @@ class FakeAnswerMediaDataSource : AnswerMediaDataSource {
     ): Result<SavedAnswerPhoto> =
         Result.success(SavedAnswerPhoto("/files/answer_media/$sessionKey/$questionId/img.jpg", "deadbeef", 800, 600))
 
+    override suspend fun compressPhotoToJpegBytes(sourceUriString: String): Result<ByteArray> =
+        Result.success(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte()))
+
     override suspend fun deletePhoto(filePath: String) {
         deletedPaths.add(filePath)
     }

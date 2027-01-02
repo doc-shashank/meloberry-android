@@ -1,5 +1,6 @@
 package com.meloberry.android.di
 
+import com.meloberry.android.data.repository.DefaultDesktopCaptureRepository
 import com.meloberry.android.data.repository.DefaultLanSyncRepository
 import com.meloberry.android.data.repository.DefaultPackageRepository
 import com.meloberry.android.data.repository.DefaultStudySessionRepository
@@ -14,9 +15,12 @@ import com.meloberry.android.data.source.local.RoomLanSyncLocalDataSource
 import com.meloberry.android.data.source.local.ThemePreferencesDataSource
 import com.meloberry.android.data.source.pkg.MbypkgImporter
 import com.meloberry.android.data.source.remote.AndroidMdnsDesktopDiscovery
+import com.meloberry.android.data.source.remote.DesktopCaptureRemoteDataSource
 import com.meloberry.android.data.source.remote.LanSyncRemoteDataSource
 import com.meloberry.android.data.source.remote.MdnsDesktopDiscovery
+import com.meloberry.android.data.source.remote.OkHttpDesktopCaptureRemoteDataSource
 import com.meloberry.android.data.source.remote.OkHttpLanSyncRemoteDataSource
+import com.meloberry.android.domain.repository.DesktopCaptureRepository
 import com.meloberry.android.domain.repository.LanSyncRepository
 import com.meloberry.android.domain.repository.PackageRepository
 import com.meloberry.android.domain.repository.StudySessionRepository
@@ -64,6 +68,12 @@ abstract class RepositoryModule {
 
     @Binds
     @Singleton
+    abstract fun bindDesktopCaptureRemoteDataSource(
+        impl: OkHttpDesktopCaptureRemoteDataSource
+    ): DesktopCaptureRemoteDataSource
+
+    @Binds
+    @Singleton
     abstract fun bindMdnsDesktopDiscovery(
         impl: AndroidMdnsDesktopDiscovery
     ): MdnsDesktopDiscovery
@@ -83,6 +93,10 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindLanSyncRepository(impl: DefaultLanSyncRepository): LanSyncRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindDesktopCaptureRepository(impl: DefaultDesktopCaptureRepository): DesktopCaptureRepository
 
     companion object {
         @Provides

@@ -31,6 +31,7 @@ interface AnswerMediaDataSource {
         questionId: String,
         sourceUriString: String
     ): Result<SavedAnswerPhoto>
+    suspend fun compressPhotoToJpegBytes(sourceUriString: String): Result<ByteArray>
     suspend fun deletePhoto(filePath: String)
     suspend fun encodeAttachmentsForTelemetry(filePaths: List<String>): List<ResponseAttachmentDto>
 }
@@ -67,6 +68,35 @@ class AndroidAnswerMediaDataSource @Inject constructor(
                     contentUriString = contentUri.toString(),
                     tempFilePath = tempFile.absolutePath
                 )
+            }
+        }
+
+    override suspend fun compressPhotoToJpegBytes(sourceUriString: String): Result<ByteArray> =
+        withContext(ioDispatcher) {
+            runCatching {
+                val uri = Uri.parse(sourceUriString)
+                val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: error("Could not read selected photo.")
+                if (rawBytes.isEmpty()) error("Selected photo is empty.")
+
+                val rotationDegrees = readExifRotationDegrees(rawBytes)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    error("Selected file is not a valid image.")
+                }
+
+                val sampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, MAX_EDGE_PX)
+                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
+                    ?: error("Failed to decode image.")
+
+                val oriented = applyOrientationAndScale(decoded, rotationDegrees, MAX_EDGE_PX)
+                ByteArrayOutputStream().use { out ->
+                    oriented.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                    oriented.recycle()
+                    out.toByteArray()
+                }
             }
         }
 

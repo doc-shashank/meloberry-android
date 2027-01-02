@@ -39,8 +39,10 @@ import androidx.navigation.compose.rememberNavController
 import com.meloberry.android.R
 import com.meloberry.android.domain.model.ReaderScale
 import com.meloberry.android.domain.model.ThemeMode
+import com.meloberry.android.ui.capture.DesktopCaptureRoute
 import com.meloberry.android.ui.components.MbyAppearanceSheet
 import com.meloberry.android.ui.library.LibraryRoute
+import com.meloberry.android.ui.navigation.DesktopCaptureDestination
 import com.meloberry.android.ui.navigation.LibraryDestination
 import com.meloberry.android.ui.navigation.ReviewDestination
 import com.meloberry.android.ui.navigation.StudyPlayerDestination
@@ -74,7 +76,8 @@ fun MeloberryApp(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
-    val isPlayerRoute = currentDestination?.hasRoute<StudyPlayerDestination>() == true
+    val isFullScreenRoute = currentDestination?.hasRoute<StudyPlayerDestination>() == true ||
+        currentDestination?.hasRoute<DesktopCaptureDestination>() == true
     var showAppearanceSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -93,7 +96,7 @@ fun MeloberryApp(
     }
 
     val adaptiveInfo = currentWindowAdaptiveInfo()
-    val layoutType = if (isPlayerRoute) {
+    val layoutType = if (isFullScreenRoute) {
         NavigationSuiteType.None
     } else {
         NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(adaptiveInfo)
@@ -249,7 +252,22 @@ fun MeloberryApp(
                     themeMode = mainState.themeMode,
                     readerScale = mainState.readerScale,
                     onSelectTheme = onSelectTheme,
-                    onSelectReaderScale = onSelectReaderScale
+                    onSelectReaderScale = onSelectReaderScale,
+                    onCaptureQrScanned = { qr ->
+                        navController.navigate(
+                            DesktopCaptureDestination(
+                                host = qr.host,
+                                tlsPort = qr.tlsPort,
+                                ticketId = qr.ticketId,
+                                certFingerprintSha256 = qr.certFingerprintSha256
+                            )
+                        )
+                    }
+                )
+            }
+            composable<DesktopCaptureDestination> {
+                DesktopCaptureRoute(
+                    onBack = { navController.popBackStack() }
                 )
             }
             composable<StudyPlayerDestination> {
