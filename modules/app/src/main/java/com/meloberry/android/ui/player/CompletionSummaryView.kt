@@ -120,7 +120,7 @@ fun CompletionSummaryView(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     SummaryStatTile(
-                        label = "FLASHCARDS RATED",
+                        label = if (report.slides.any { it.kind == "free-recall" }) "SELF-RATED" else "FLASHCARDS RATED",
                         value = "${summary.flashcardTotal}",
                         modifier = Modifier.weight(1f)
                     )

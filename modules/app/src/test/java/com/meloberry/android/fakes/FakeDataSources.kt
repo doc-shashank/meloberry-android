@@ -8,6 +8,7 @@ import com.meloberry.android.data.db.StudyProgressDao
 import com.meloberry.android.data.db.StudyProgressEntity
 import com.meloberry.android.data.db.TelemetryDao
 import com.meloberry.android.data.model.SessionPackageDto
+import com.meloberry.android.data.source.local.AnswerMediaDataSource
 import com.meloberry.android.data.source.local.LanSyncLocalDataSource
 import com.meloberry.android.data.source.local.PackageFileDataSource
 import com.meloberry.android.data.source.local.PairedDesktopCredentials
@@ -21,18 +22,43 @@ import com.meloberry.android.data.source.remote.LanTelemetryBatchResponseDto
 import com.meloberry.android.data.source.remote.MdnsDesktopDiscovery
 import com.meloberry.android.data.source.remote.RemoteCallResult
 import com.meloberry.android.domain.model.CachedAnalyticsSnapshot
+import com.meloberry.android.domain.model.CameraCaptureTarget
 import com.meloberry.android.domain.model.DiscoveredDesktop
 import com.meloberry.android.domain.model.ExamMutationPushResult
 import com.meloberry.android.domain.model.PairedDesktop
 import com.meloberry.android.domain.model.PairingQrData
 import com.meloberry.android.domain.model.PendingExamMutation
 import com.meloberry.android.domain.model.RemoteCatalogSession
+import com.meloberry.android.domain.model.ResponseAttachmentDto
+import com.meloberry.android.domain.model.SavedAnswerPhoto
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.JsonElement
+
+class FakeAnswerMediaDataSource : AnswerMediaDataSource {
+    val deletedPaths = mutableListOf<String>()
+    var encodedAttachments: List<ResponseAttachmentDto> = emptyList()
+
+    override suspend fun createTempCameraCaptureTarget(sessionKey: String): Result<CameraCaptureTarget> =
+        Result.success(CameraCaptureTarget("content://fake/capture.jpg", "/cache/capture.jpg"))
+
+    override suspend fun importAndCompressPhoto(
+        sessionKey: String,
+        questionId: String,
+        sourceUriString: String
+    ): Result<SavedAnswerPhoto> =
+        Result.success(SavedAnswerPhoto("/files/answer_media/$sessionKey/$questionId/img.jpg", "deadbeef", 800, 600))
+
+    override suspend fun deletePhoto(filePath: String) {
+        deletedPaths.add(filePath)
+    }
+
+    override suspend fun encodeAttachmentsForTelemetry(filePaths: List<String>): List<ResponseAttachmentDto> =
+        encodedAttachments
+}
 
 class FakeLanSyncLocalDataSource : LanSyncLocalDataSource {
     val pairedFlow = MutableStateFlow<PairedDesktop?>(null)

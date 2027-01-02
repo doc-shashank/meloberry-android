@@ -72,7 +72,8 @@ data class StudyProgressEntity(
     val lastSlideIndex: Int = 0,
     val revealedStageIndex: Int = 0,
     val totalSlides: Int = 0,
-    val updatedAtUtc: Long = 0L
+    val updatedAtUtc: Long = 0L,
+    val freeRecallDraftsJson: String? = null
 )
 
 @Entity(

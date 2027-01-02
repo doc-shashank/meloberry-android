@@ -1,8 +1,10 @@
 package com.meloberry.android.fakes
 
 import com.meloberry.android.domain.model.CachedAnalyticsSnapshot
+import com.meloberry.android.domain.model.CameraCaptureTarget
 import com.meloberry.android.domain.model.DiscoveredDesktop
 import com.meloberry.android.domain.model.ExamMutationOutcome
+import com.meloberry.android.domain.model.FreeRecallDraft
 import com.meloberry.android.domain.model.LoadedStudySession
 import com.meloberry.android.domain.model.PackageImportResult
 import com.meloberry.android.domain.model.PackageOrigin
@@ -11,6 +13,8 @@ import com.meloberry.android.domain.model.PairingQrData
 import com.meloberry.android.domain.model.PendingExamMutation
 import com.meloberry.android.domain.model.ReaderScale
 import com.meloberry.android.domain.model.RemoteCatalogSession
+import com.meloberry.android.domain.model.ResponseAttachmentDto
+import com.meloberry.android.domain.model.SavedAnswerPhoto
 import com.meloberry.android.domain.model.SessionAnalysisReportDto
 import com.meloberry.android.domain.model.StudyPackage
 import com.meloberry.android.domain.model.StudyProgress
@@ -82,7 +86,10 @@ class FakeStudySessionRepository : StudySessionRepository {
     var loadResult: Result<LoadedStudySession> = Result.failure(IllegalStateException("Not stubbed"))
     var exportReportResult: Result<String> = Result.success("/cache/reports/test.analysis.json")
     val savedProgressCalls = mutableListOf<StudyProgress>()
+    val savedFreeRecallDrafts = mutableMapOf<String, FreeRecallDraft>()
     val recordedReports = mutableListOf<Triple<String, SessionAnalysisReportDto, String>>()
+    val deletedPhotoPaths = mutableListOf<String>()
+    var stubEncodedAttachments: List<ResponseAttachmentDto> = emptyList()
 
     override suspend fun loadSession(sessionKey: String): Result<LoadedStudySession> = loadResult
 
@@ -90,8 +97,11 @@ class FakeStudySessionRepository : StudySessionRepository {
         sessionKey: String,
         slideIndex: Int,
         revealedStageIndex: Int,
-        totalSlides: Int
+        totalSlides: Int,
+        freeRecallDrafts: Map<String, FreeRecallDraft>
     ) {
+        savedFreeRecallDrafts.clear()
+        savedFreeRecallDrafts.putAll(freeRecallDrafts)
         savedProgressCalls.add(
             StudyProgress(
                 sessionKey = sessionKey,
@@ -114,6 +124,23 @@ class FakeStudySessionRepository : StudySessionRepository {
 
     override suspend fun exportAnalysisReportFile(report: SessionAnalysisReportDto): Result<String> =
         exportReportResult
+
+    override suspend fun createCameraCaptureTarget(sessionKey: String): Result<CameraCaptureTarget> =
+        Result.success(CameraCaptureTarget("content://fake/capture.jpg", "/cache/capture.jpg"))
+
+    override suspend fun importAnswerPhoto(
+        sessionKey: String,
+        questionId: String,
+        sourceUriString: String
+    ): Result<SavedAnswerPhoto> =
+        Result.success(SavedAnswerPhoto("/files/answer_media/$questionId/p1.jpg", "abc123", 1200, 900))
+
+    override suspend fun deleteAnswerPhoto(filePath: String) {
+        deletedPhotoPaths.add(filePath)
+    }
+
+    override suspend fun encodeAnswerAttachments(filePaths: List<String>): List<ResponseAttachmentDto> =
+        stubEncodedAttachments
 }
 
 class FakeLanSyncRepository : LanSyncRepository {

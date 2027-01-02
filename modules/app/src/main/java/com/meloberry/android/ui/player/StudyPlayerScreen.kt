@@ -1,6 +1,12 @@
 package com.meloberry.android.ui.player
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -63,6 +69,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -74,6 +81,7 @@ import com.meloberry.android.R
 import com.meloberry.android.data.model.ArticleBlockPackageDto
 import com.meloberry.android.data.model.ArticleLinkCardDto
 import com.meloberry.android.data.model.QuestionPackageDto
+import com.meloberry.android.domain.model.FreeRecallDraft
 import com.meloberry.android.domain.model.PlayableSlide
 import com.meloberry.android.domain.model.ReaderScale
 import com.meloberry.android.domain.model.SlideTelemetryRecord
@@ -89,6 +97,7 @@ import com.meloberry.android.ui.specs.tier1.AssertionReasonQuestionView
 import com.meloberry.android.ui.specs.tier1.CalloutBlockView
 import com.meloberry.android.ui.specs.tier1.FillBlankQuestionView
 import com.meloberry.android.ui.specs.tier1.FlashcardQuestionView
+import com.meloberry.android.ui.specs.tier1.FreeRecallQuestionView
 import com.meloberry.android.ui.specs.tier1.ImageBlockView
 import com.meloberry.android.ui.specs.tier1.LinkBlockView
 import com.meloberry.android.ui.specs.tier1.McqQuestionView
@@ -126,6 +135,61 @@ fun StudyPlayerRoute(
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
     var elapsedActiveMs by remember { mutableLongStateOf(0L) }
+    var pendingGalleryQuestionId by remember { mutableStateOf<String?>(null) }
+    var pendingCameraPermissionQuestionId by remember { mutableStateOf<String?>(null) }
+
+    val galleryPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        val qId = pendingGalleryQuestionId
+        pendingGalleryQuestionId = null
+        if (qId != null && uri != null) {
+            viewModel.onGalleryPhotoPicked(qId, uri.toString())
+        }
+    }
+
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success: Boolean ->
+        viewModel.onCameraCaptureCompleted(success)
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted: Boolean ->
+        val qId = pendingCameraPermissionQuestionId
+        pendingCameraPermissionQuestionId = null
+        if (granted && qId != null) {
+            viewModel.requestCameraCaptureForQuestion(qId)
+        }
+    }
+
+    LaunchedEffect(uiState.pendingCameraCapture) {
+        val pending = uiState.pendingCameraCapture
+        if (pending != null) {
+            takePictureLauncher.launch(Uri.parse(pending.contentUriString))
+        }
+    }
+
+    val handleRequestCameraPhoto: (String) -> Unit = { questionId ->
+        val hasCamera = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasCamera) {
+            viewModel.requestCameraCaptureForQuestion(questionId)
+        } else {
+            pendingCameraPermissionQuestionId = questionId
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    val handleRequestGalleryPhoto: (String) -> Unit = { questionId ->
+        pendingGalleryQuestionId = questionId
+        galleryPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
 
     LaunchedEffect(uiState.isLoading, uiState.completedReport) {
         if (!uiState.isLoading && uiState.completedReport == null && uiState.slides.isNotEmpty()) {
@@ -181,6 +245,10 @@ fun StudyPlayerRoute(
         onRevealNextStage = viewModel::revealNextStage,
         onRevealAllStages = viewModel::revealAllStages,
         onRecordOutcome = viewModel::recordSlideOutcome,
+        onFreeRecallDraftChanged = viewModel::updateFreeRecallDraft,
+        onRequestCameraPhoto = handleRequestCameraPhoto,
+        onRequestGalleryPhoto = handleRequestGalleryPhoto,
+        onRemoveAnswerPhoto = viewModel::removeAnswerPhoto,
         onCompleteSession = viewModel::completeSession,
         onDismissSummary = viewModel::dismissSummary,
         onDismissResumeBanner = viewModel::dismissResumeBanner,
@@ -205,6 +273,10 @@ fun StudyPlayerScreen(
     onRevealNextStage: (Int, List<Int>) -> Unit,
     onRevealAllStages: (Int, List<Int>) -> Unit,
     onRecordOutcome: (SlideTelemetryRecord) -> Unit,
+    onFreeRecallDraftChanged: (String, FreeRecallDraft) -> Unit = { _, _ -> },
+    onRequestCameraPhoto: (String) -> Unit = {},
+    onRequestGalleryPhoto: (String) -> Unit = {},
+    onRemoveAnswerPhoto: (String, String) -> Unit = { _, _ -> },
     onCompleteSession: () -> Unit,
     onDismissSummary: () -> Unit,
     onDismissResumeBanner: () -> Unit,
@@ -510,6 +582,11 @@ fun StudyPlayerScreen(
                                 onRevealNext = { stages -> onRevealNextStage(pageIndex, stages) },
                                 onRevealAll = { stages -> onRevealAllStages(pageIndex, stages) },
                                 onRecordOutcome = onRecordOutcome,
+                                freeRecallDrafts = uiState.freeRecallDrafts,
+                                onFreeRecallDraftChanged = onFreeRecallDraftChanged,
+                                onRequestCameraPhoto = onRequestCameraPhoto,
+                                onRequestGalleryPhoto = onRequestGalleryPhoto,
+                                onRemoveAnswerPhoto = onRemoveAnswerPhoto,
                                 onJumpToSlide = { target ->
                                     if (target in slides.indices) {
                                         scope.launch { pagerState.animateScrollToPage(target) }
@@ -619,6 +696,11 @@ private fun SlidePageBody(
     onRevealNext: (List<Int>) -> Unit,
     onRevealAll: (List<Int>) -> Unit,
     onRecordOutcome: (SlideTelemetryRecord) -> Unit,
+    freeRecallDrafts: Map<String, FreeRecallDraft>,
+    onFreeRecallDraftChanged: (String, FreeRecallDraft) -> Unit,
+    onRequestCameraPhoto: (String) -> Unit,
+    onRequestGalleryPhoto: (String) -> Unit,
+    onRemoveAnswerPhoto: (String, String) -> Unit,
     onJumpToSlide: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -676,7 +758,12 @@ private fun SlidePageBody(
                     slide = slide,
                     question = slide.question,
                     resolvedAssetPaths = resolvedAssetPaths,
-                    onRecordOutcome = onRecordOutcome
+                    onRecordOutcome = onRecordOutcome,
+                    freeRecallDrafts = freeRecallDrafts,
+                    onFreeRecallDraftChanged = onFreeRecallDraftChanged,
+                    onRequestCameraPhoto = onRequestCameraPhoto,
+                    onRequestGalleryPhoto = onRequestGalleryPhoto,
+                    onRemoveAnswerPhoto = onRemoveAnswerPhoto
                 )
             }
             is PlayableSlide.CaseStudySlide -> {
@@ -685,7 +772,12 @@ private fun SlidePageBody(
                     allSlides = allSlides,
                     resolvedAssetPaths = resolvedAssetPaths,
                     onJumpToSlide = onJumpToSlide,
-                    onRecordOutcome = onRecordOutcome
+                    onRecordOutcome = onRecordOutcome,
+                    freeRecallDrafts = freeRecallDrafts,
+                    onFreeRecallDraftChanged = onFreeRecallDraftChanged,
+                    onRequestCameraPhoto = onRequestCameraPhoto,
+                    onRequestGalleryPhoto = onRequestGalleryPhoto,
+                    onRemoveAnswerPhoto = onRemoveAnswerPhoto
                 )
             }
         }
@@ -753,7 +845,12 @@ fun QuestionSlideDispatcher(
     slide: PlayableSlide.QuestionSlide,
     question: QuestionPackageDto,
     resolvedAssetPaths: Map<String, String>,
-    onRecordOutcome: (SlideTelemetryRecord) -> Unit
+    onRecordOutcome: (SlideTelemetryRecord) -> Unit,
+    freeRecallDrafts: Map<String, FreeRecallDraft> = emptyMap(),
+    onFreeRecallDraftChanged: (String, FreeRecallDraft) -> Unit = { _, _ -> },
+    onRequestCameraPhoto: (String) -> Unit = {},
+    onRequestGalleryPhoto: (String) -> Unit = {},
+    onRemoveAnswerPhoto: (String, String) -> Unit = { _, _ -> }
 ) {
     when (normalizeSpecKind(question.questionType)) {
         "mcq", "multiplechoice" -> McqQuestionView(
@@ -766,6 +863,17 @@ fun QuestionSlideDispatcher(
             slide = slide,
             question = question,
             resolvedAssetPaths = resolvedAssetPaths,
+            onRecordOutcome = onRecordOutcome
+        )
+        "freerecall" -> FreeRecallQuestionView(
+            slide = slide,
+            question = question,
+            resolvedAssetPaths = resolvedAssetPaths,
+            draft = freeRecallDrafts[question.id] ?: FreeRecallDraft(),
+            onDraftChanged = { draft -> onFreeRecallDraftChanged(question.id, draft) },
+            onRequestCameraPhoto = { onRequestCameraPhoto(question.id) },
+            onRequestGalleryPhoto = { onRequestGalleryPhoto(question.id) },
+            onRemovePhoto = { path -> onRemoveAnswerPhoto(question.id, path) },
             onRecordOutcome = onRecordOutcome
         )
         "fillblank", "fillintheblank" -> FillBlankQuestionView(

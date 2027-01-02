@@ -7,7 +7,9 @@ import com.meloberry.android.data.model.ArticleBlockPackageDto
 import com.meloberry.android.data.model.ComponentPackageDto
 import com.meloberry.android.data.model.SessionPackageDto
 import com.meloberry.android.domain.logic.TelemetryReportBuilder
+import com.meloberry.android.domain.model.FreeRecallDraft
 import com.meloberry.android.domain.model.TelemetrySessionInput
+import com.meloberry.android.fakes.FakeAnswerMediaDataSource
 import com.meloberry.android.fakes.FakeLibraryDao
 import com.meloberry.android.fakes.FakePackageFileDataSource
 import com.meloberry.android.fakes.FakeStudyProgressDao
@@ -119,6 +121,7 @@ class DefaultPackageAndSessionRepositoryTest {
             progressDao = progressDao,
             telemetryDao = telemetryDao,
             fileDataSource = fileSource,
+            answerMediaDataSource = FakeAnswerMediaDataSource(),
             ioDispatcher = dispatcher,
             externalScope = CoroutineScope(SupervisorJob() + dispatcher)
         )
@@ -127,9 +130,22 @@ class DefaultPackageAndSessionRepositoryTest {
         assertEquals("review", loaded.sessionMode)
         assertEquals("/pkg/p1/assets/fig.png", loaded.resolvedAssetPaths["assets/fig.png"])
 
-        repo.saveProgress("P1::S1", 0, 1, 1)
+        val draftMap = mapOf(
+            "q_fr_1" to FreeRecallDraft(
+                text = "Venous return increases preload.",
+                attachmentPaths = listOf("/files/answer_media/p1/q_fr_1/note.jpg"),
+                rating = "good",
+                modelAnswerRevealed = true,
+                revealCount = 1
+            )
+        )
+        repo.saveProgress("P1::S1", 0, 1, 1, draftMap)
         advanceUntilIdle()
         assertEquals(1, progressDao.getProgress("P1::S1")?.revealedStageIndex)
+
+        val reloaded = repo.loadSession("P1::S1").getOrThrow()
+        assertEquals("Venous return increases preload.", reloaded.initialFreeRecallDrafts["q_fr_1"]?.text)
+        assertEquals(listOf("/files/answer_media/p1/q_fr_1/note.jpg"), reloaded.initialFreeRecallDrafts["q_fr_1"]?.attachmentPaths)
 
         val report = TelemetryReportBuilder().build(
             TelemetrySessionInput(

@@ -24,6 +24,7 @@ object QuestionKindNormalizer {
             "classify" -> "classify"
             "match" -> "match"
             "numeric" -> "numeric"
+            "freerecall" -> "free-recall"
             else -> raw.trim().lowercase()
         }
 }

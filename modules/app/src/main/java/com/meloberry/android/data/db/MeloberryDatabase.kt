@@ -13,7 +13,7 @@ import androidx.room.RoomDatabase
         CachedDashboardEntity::class,
         PendingExamMutationEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class MeloberryDatabase : RoomDatabase() {

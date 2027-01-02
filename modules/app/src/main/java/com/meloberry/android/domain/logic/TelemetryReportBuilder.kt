@@ -19,13 +19,16 @@ class TelemetryReportBuilder {
         }
 
         private val flashcardKinds = setOf("flashcard")
+        private val freeRecallKinds = setOf("free-recall", "freerecall")
         private val nonQuestionKinds = setOf(
             "article", "text", "image", "callout", "table", "reveal", "link", "diagram-explore", "diagramexplore"
         )
 
         fun isFlashcardKind(kind: String): Boolean = kind.trim().lowercase() in flashcardKinds
+        fun isFreeRecallKind(kind: String): Boolean = kind.trim().lowercase() in freeRecallKinds
+        fun isSelfRatedKind(kind: String): Boolean = isFlashcardKind(kind) || isFreeRecallKind(kind)
         fun isArticleKind(kind: String): Boolean = kind.trim().lowercase() in nonQuestionKinds
-        fun isGradedKind(kind: String): Boolean = !isFlashcardKind(kind) && !isArticleKind(kind)
+        fun isGradedKind(kind: String): Boolean = !isSelfRatedKind(kind) && !isArticleKind(kind)
 
         fun toJson(report: SessionAnalysisReportDto): String = WireJson.encodeToString(report)
     }
@@ -53,7 +56,12 @@ class TelemetryReportBuilder {
                 selectedDistractors = rec.selectedDistractors,
                 sourceWorkspaceId = rec.sourceWorkspaceId,
                 sourceQuestionId = rec.sourceQuestionId,
-                sourceRefKey = rec.sourceRefKey
+                sourceRefKey = rec.sourceRefKey,
+                userResponse = rec.userResponse,
+                modelAnswerRevealed = rec.modelAnswerRevealed,
+                revealCount = rec.revealCount,
+                ratingSource = rec.ratingSource,
+                userResponseAttachments = rec.userResponseAttachments?.takeIf { it.isNotEmpty() }
             )
         }
 
@@ -72,7 +80,7 @@ class TelemetryReportBuilder {
         for (s in entries) {
             if (isArticleKind(s.kind)) {
                 if (s.visitedCount > 0) articlesViewed++
-            } else if (isFlashcardKind(s.kind)) {
+            } else if (isSelfRatedKind(s.kind)) {
                 flashcardTotal++
                 when (s.flashcardRating?.trim()?.lowercase()) {
                     "again", "needsreview" -> again++
@@ -128,7 +136,7 @@ class TelemetryReportBuilder {
     }
 
     private fun isWeakSlide(slide: SlideAnalysisEntryDto): Boolean {
-        if (isFlashcardKind(slide.kind)) {
+        if (isSelfRatedKind(slide.kind)) {
             val rating = slide.flashcardRating?.trim()?.lowercase()
             if (rating == "again" || rating == "needsreview") return true
         } else if (isGradedKind(slide.kind)) {

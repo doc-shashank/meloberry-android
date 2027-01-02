@@ -4,7 +4,9 @@ import com.meloberry.android.data.repository.DefaultLanSyncRepository
 import com.meloberry.android.data.repository.DefaultPackageRepository
 import com.meloberry.android.data.repository.DefaultStudySessionRepository
 import com.meloberry.android.data.repository.DefaultThemeRepository
+import com.meloberry.android.data.source.local.AndroidAnswerMediaDataSource
 import com.meloberry.android.data.source.local.AndroidPackageFileDataSource
+import com.meloberry.android.data.source.local.AnswerMediaDataSource
 import com.meloberry.android.data.source.local.DataStoreThemePreferencesDataSource
 import com.meloberry.android.data.source.local.LanSyncLocalDataSource
 import com.meloberry.android.data.source.local.PackageFileDataSource
@@ -41,6 +43,12 @@ abstract class RepositoryModule {
     abstract fun bindPackageFileDataSource(
         impl: AndroidPackageFileDataSource
     ): PackageFileDataSource
+
+    @Binds
+    @Singleton
+    abstract fun bindAnswerMediaDataSource(
+        impl: AndroidAnswerMediaDataSource
+    ): AnswerMediaDataSource
 
     @Binds
     @Singleton

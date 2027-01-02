@@ -55,7 +55,39 @@ data class LoadedStudySession(
     val initialSlideIndex: Int,
     val initialRevealedStage: Int,
     val assetsRootPath: String,
-    val resolvedAssetPaths: Map<String, String> = emptyMap()
+    val resolvedAssetPaths: Map<String, String> = emptyMap(),
+    val initialFreeRecallDrafts: Map<String, FreeRecallDraft> = emptyMap()
+)
+
+@Serializable
+data class ResponseAttachmentDto(
+    val attachmentId: String,
+    val mimeType: String,
+    val sha256: String,
+    val widthPx: Int? = null,
+    val heightPx: Int? = null,
+    val dataUri: String? = null
+)
+
+@Serializable
+data class FreeRecallDraft(
+    val text: String = "",
+    val attachmentPaths: List<String> = emptyList(),
+    val rating: String? = null,
+    val modelAnswerRevealed: Boolean = false,
+    val revealCount: Int = 0
+)
+
+data class SavedAnswerPhoto(
+    val filePath: String,
+    val sha256: String,
+    val widthPx: Int,
+    val heightPx: Int
+)
+
+data class CameraCaptureTarget(
+    val contentUriString: String,
+    val tempFilePath: String
 )
 
 data class SlideTimerMetrics(
@@ -114,7 +146,12 @@ data class SlideAnalysisEntryDto(
     val selectedDistractors: List<String>? = null,
     val sourceWorkspaceId: String? = null,
     val sourceQuestionId: String? = null,
-    val sourceRefKey: String? = null
+    val sourceRefKey: String? = null,
+    val userResponse: String? = null,
+    val modelAnswerRevealed: Boolean? = null,
+    val revealCount: Int? = null,
+    val ratingSource: String? = null,
+    val userResponseAttachments: List<ResponseAttachmentDto>? = null
 )
 
 @Serializable
@@ -160,7 +197,12 @@ data class SlideTelemetryRecord(
     val selectedDistractors: List<String>? = null,
     val sourceWorkspaceId: String? = null,
     val sourceQuestionId: String? = null,
-    val sourceRefKey: String? = null
+    val sourceRefKey: String? = null,
+    val userResponse: String? = null,
+    val modelAnswerRevealed: Boolean? = null,
+    val revealCount: Int? = null,
+    val ratingSource: String? = null,
+    val userResponseAttachments: List<ResponseAttachmentDto>? = null
 )
 
 data class TelemetrySessionInput(

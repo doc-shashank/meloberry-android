@@ -294,6 +294,17 @@ data class TablePayload(
     val footnote: String? = null
 )
 
+@Serializable
+data class FreeRecallPayload(
+    val prompt: String = "",
+    val modelAnswer: String = "",
+    val keyPoints: List<String>? = null,
+    val placeholder: String? = null,
+    val explanation: String? = null,
+    val imagePath: String? = null,
+    val imagePosition: String = "above"
+)
+
 object SpecPayloadParser {
     val json: Json = Json {
         ignoreUnknownKeys = true
@@ -306,6 +317,7 @@ object SpecPayloadParser {
     fun parseDiagramExplore(raw: String): DiagramExplorePayload = json.decodeFromString(raw)
     fun parseDiff(raw: String): DiffPayload = json.decodeFromString(raw)
     fun parseFillBlank(raw: String): FillBlankPayload = json.decodeFromString(raw)
+    fun parseFreeRecall(raw: String): FreeRecallPayload = json.decodeFromString(raw)
     fun parseMatch(raw: String): MatchPayload = json.decodeFromString(raw)
     fun parseMechanism(raw: String): MechanismPayload = json.decodeFromString(raw)
     fun parseNumeric(raw: String): NumericPayload = json.decodeFromString(raw)

@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.meloberry.android.domain.model.FreeRecallDraft
 import com.meloberry.android.domain.model.PlayableSlide
 import com.meloberry.android.domain.model.SlideTelemetryRecord
 import com.meloberry.android.ui.components.MbyButton
@@ -52,6 +53,11 @@ fun CaseStudyView(
     resolvedAssetPaths: Map<String, String>,
     onJumpToSlide: (Int) -> Unit,
     onRecordOutcome: (SlideTelemetryRecord) -> Unit,
+    freeRecallDrafts: Map<String, FreeRecallDraft> = emptyMap(),
+    onFreeRecallDraftChanged: (String, FreeRecallDraft) -> Unit = { _, _ -> },
+    onRequestCameraPhoto: (String) -> Unit = {},
+    onRequestGalleryPhoto: (String) -> Unit = {},
+    onRemoveAnswerPhoto: (String, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalMeloberryColors.current
@@ -133,7 +139,12 @@ fun CaseStudyView(
                     ),
                     question = activeQ,
                     resolvedAssetPaths = resolvedAssetPaths,
-                    onRecordOutcome = { rec -> recordSubOutcome(activeQ.id, rec) }
+                    onRecordOutcome = { rec -> recordSubOutcome(activeQ.id, rec) },
+                    freeRecallDrafts = freeRecallDrafts,
+                    onFreeRecallDraftChanged = onFreeRecallDraftChanged,
+                    onRequestCameraPhoto = onRequestCameraPhoto,
+                    onRequestGalleryPhoto = onRequestGalleryPhoto,
+                    onRemoveAnswerPhoto = onRemoveAnswerPhoto
                 )
 
                 if (slide.questions.size > 1) {

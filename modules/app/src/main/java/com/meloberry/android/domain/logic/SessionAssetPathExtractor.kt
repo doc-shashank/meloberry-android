@@ -79,6 +79,10 @@ object SessionAssetPathExtractor {
                             runCatching { SpecPayloadParser.parseMechanism(payloadJson) }
                                 .getOrNull()?.let { addIfPresent(it.imagePath) }
                         }
+                        "freerecall" -> {
+                            runCatching { SpecPayloadParser.parseFreeRecall(payloadJson) }
+                                .getOrNull()?.let { addIfPresent(it.imagePath) }
+                        }
                     }
                 }
             }
