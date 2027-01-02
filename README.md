@@ -98,7 +98,7 @@ Assembled packages are written under `build/app/outputs/` and automatically mirr
 
 ## Copyright & License
 
-Copyright (C) 2026-27 **Shashank Agrahari (doc-quartz)**
+Copyright © 2026-27 **Shashank Agrahari (doc-shashank)**
 
 This program is free software: you can redistribute it and/or modify it under the terms of the **GNU Affero General Public License**, version 3 (or any later version), as published by the Free Software Foundation.
 
